@@ -10,6 +10,10 @@ export interface ApiDeps {
   graderAccountId: string;
   registryTopic?: string;
   network: string;
+  /** The Domino agent: accounts, tools, chat. */
+  agent?: import("./agent/runtime.js").AgentRuntime;
+  /** Accounts the dashboard may create per UTC day (each gets 3 HBAR from the operator). Default 25. */
+  maxAccountsPerDay?: number;
   /** Domino Markets: list, draft and launch. */
   markets?: import("./marketops.js").MarketOps;
   /** Bearer token required for POST /api/markets/launch (the only write). Launch is disabled without it. */
@@ -105,6 +109,18 @@ export function createApi(deps: ApiDeps) {
     ],
     [/^\/api\/treasury$/, async () => (deps.treasury ? deps.treasury() : { configured: false })],
     [/^\/api\/markets$/, async () => (deps.markets ? deps.markets.list() : [])],
+    [
+      /^\/api\/markets\/(0x[0-9a-fA-F]{40})$/,
+      async (m) => {
+        if (!deps.agent) throw Object.assign(new Error("markets are not enabled"), { status: 404 });
+        const { callTool } = await import("./agent/tools.js");
+        const ctx = deps.agent.context();
+        const market = await callTool(ctx, "get_market", { market: m[1] });
+        if (!market.ok) throw Object.assign(new Error(market.error), { status: 404 });
+        const explain = await callTool(ctx, "explain_market", { market: m[1] });
+        return { ...(market.result as object), explanation: explain.ok ? explain.result : null };
+      },
+    ],
   ];
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
@@ -140,7 +156,7 @@ export function createApi(deps: ApiDeps) {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(body, (_k, val) => (typeof val === "bigint" ? val.toString() : val)));
     };
-    if (!deps.markets) return send(404, { error: "markets are not enabled" });
+    if (!deps.markets && !url.pathname.startsWith("/api/agent/")) return send(404, { error: "markets are not enabled" });
     let body: Record<string, unknown>;
     try {
       body = JSON.parse(await readBody(req, 64 * 1024)) as Record<string, unknown>;
@@ -148,18 +164,58 @@ export function createApi(deps: ApiDeps) {
       return send(400, { error: `bad JSON body: ${(e as Error).message}` });
     }
     try {
+      if (url.pathname.startsWith("/api/agent/")) return agentPost(req, url, body, send);
       if (url.pathname === "/api/markets/draft") {
-        return send(200, await deps.markets.draft(body as never));
+        return send(200, await deps.markets!.draft(body as never));
       }
       if (url.pathname === "/api/markets/launch") {
         if (!deps.writeToken || req.headers.authorization !== `Bearer ${deps.writeToken}`) return send(401, { error: "launch needs the operator's API token" });
         const { spec, b, network, feeBps } = body as { spec: unknown; b?: number; network?: "hedera-testnet" | "base-sepolia"; feeBps?: number };
-        return send(200, await deps.markets.launch(spec, { b, network, feeBps }));
+        return send(200, await deps.markets!.launch(spec, { b, network, feeBps }));
       }
       return send(404, { error: "not found" });
     } catch (e) {
       return send(400, { error: (e as Error).message });
     }
+  }
+
+  /**
+   * Agent endpoints. The caller's Domino API key (Authorization: Bearer dmn_...) selects their agent
+   * account; without one only read tools work.
+   *   POST /api/agent/tool    {name, input}         one tool call
+   *   POST /api/agent/chat    {messages:[...]}      the agent window (LLM + tools)
+   *   POST /api/agent/account {label?}              new agent account (capped per day); returns the key once
+   */
+  async function agentPost(req: IncomingMessage, url: URL, body: Record<string, unknown>, send: (s: number, b: unknown) => void) {
+    const agent = deps.agent;
+    if (!agent) return send(404, { error: "the agent is not enabled" });
+    const auth = req.headers.authorization;
+    let user;
+    if (auth) {
+      const key = /^Bearer\s+(dmn_[0-9a-f]+)$/.exec(auth)?.[1];
+      user = key ? await agent.accounts.byApiKey(key) : undefined;
+      if (!user) return send(401, { error: "invalid Domino API key" });
+    }
+    if (url.pathname === "/api/agent/tool") {
+      const { callTool } = await import("./agent/tools.js");
+      const r = await callTool(agent.context(user), String(body.name ?? ""), body.input ?? {});
+      return send(r.ok ? 200 : 400, r);
+    }
+    if (url.pathname === "/api/agent/chat") {
+      const { agentChat } = await import("./agent/chat.js");
+      const messages = Array.isArray(body.messages) ? (body.messages as { role: string; content: string }[]) : [];
+      const clean = messages.filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string") as { role: "user" | "assistant"; content: string }[];
+      if (clean.length === 0) return send(400, { error: "send at least one message" });
+      return send(200, await agentChat(agent.context(user), clean));
+    }
+    if (url.pathname === "/api/agent/account") {
+      const max = deps.maxAccountsPerDay ?? 25;
+      if ((await agent.accounts.createdOn()) >= max) return send(429, { error: `the demo hands out ${max} agent accounts a day; try again tomorrow` });
+      const label = typeof body.label === "string" ? body.label.slice(0, 40) : undefined;
+      const { account, apiKey, funding } = await agent.createAccount(label);
+      return send(200, { userId: account.userId, address: account.address, network: account.network, funding, apiKey, limits: account.limits });
+    }
+    return send(404, { error: "not found" });
   }
 
   /** SSE: emits `chain` events with the list item whenever a chain's last sequence number changes. */

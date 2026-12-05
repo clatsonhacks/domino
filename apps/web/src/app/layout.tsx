@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, IBM_Plex_Mono, Newsreader } from "next/font/google";
 import type { ReactNode } from "react";
+import { AgentWindow } from "@/components/agent/AgentWindow";
 import { Providers } from "@/components/shell/Providers";
 import { ProofFooter } from "@/components/shell/ProofFooter";
 import { TickerTape } from "@/components/shell/TickerTape";
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             {children}
           </main>
           <ProofFooter />
+          <AgentWindow />
         </Providers>
       </body>
     </html>

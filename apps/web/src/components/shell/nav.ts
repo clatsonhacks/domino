@@ -1,4 +1,5 @@
 export const NAV = [
+  { href: "/markets", label: "Markets" },
   { href: "/chains", label: "Chains" },
   { href: "/agents", label: "Agents" },
   { href: "/leaderboard", label: "Leaderboard" },

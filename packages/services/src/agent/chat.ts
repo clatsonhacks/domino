@@ -1,0 +1,90 @@
+import { MCP_INSTRUCTIONS } from "./mcp.js";
+import { callTool, toolSchemas, type ToolContext } from "./tools.js";
+
+/**
+ * The agent window's brain: an LLM (Groq, OpenAI-compatible tool calling) that answers in plain
+ * language and acts only through the same tools MCP clients get, inside the same account limits.
+ */
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatStep {
+  tool: string;
+  input: unknown;
+  ok: boolean;
+  output: unknown;
+}
+
+export interface ChatReply {
+  reply: string;
+  steps: ChatStep[];
+}
+
+const SYSTEM = `${MCP_INSTRUCTIONS}
+
+You are the Domino agent inside the Domino dashboard. Be brief and concrete: lead with the answer, give
+probabilities as percentages, and name the market by its chain title, not its address. Use tools for every
+fact about markets, accounts and prices; never invent numbers. Before any write (buy, sell, redeem,
+launch_market, set_rule, cancel_rule, get_test_tokens), state exactly what you will do and the quoted cost,
+and wait for the user to say yes, unless their last message already asked for that exact action. If a tool
+refuses, say why in one sentence and suggest what would work. Write plain text: short sentences and
+"- " bullet lines, **bold** for key numbers; no tables, no headings. When reporting how an account did, count
+fired rules (recentRuleResults) as well as trades. Today is ${new Date().toISOString().slice(0, 10)} (UTC).`;
+
+type ApiMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string | null; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+export async function agentChat(
+  ctx: ToolContext,
+  history: ChatMessage[],
+  opts: { apiKey?: string; model?: string; fetch?: typeof globalThis.fetch; maxSteps?: number } = {},
+): Promise<ChatReply> {
+  const apiKey = opts.apiKey ?? process.env.GROQ_API_KEY;
+  if (!apiKey) throw new Error("the agent window needs GROQ_API_KEY on the server");
+  const fetchImpl = opts.fetch ?? globalThis.fetch;
+  const model = opts.model ?? process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
+  const tools = toolSchemas().map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
+  const messages: ApiMessage[] = [
+    { role: "system", content: ctx.user ? SYSTEM : `${SYSTEM}\nThe user has not connected an agent account, so write tools will be refused; offer to explain how to get one.` },
+    ...history.slice(-20).map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }) as ApiMessage),
+  ];
+  const steps: ChatStep[] = [];
+
+  for (let turn = 0; turn < (opts.maxSteps ?? 8); turn++) {
+    let res: Response | undefined;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      res = await fetchImpl("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({ model, messages, tools, tool_choice: "auto", temperature: 0.2, max_completion_tokens: 2000 }),
+      });
+      if (res.status !== 429) break;
+      const ra = Number(res.headers.get("retry-after"));
+      await new Promise((r) => setTimeout(r, Math.min(20_000, (Number.isFinite(ra) && ra > 0 ? ra : 2 ** attempt) * 1000)));
+    }
+    if (!res!.ok) throw new Error(`model error: HTTP ${res!.status} ${(await res!.text()).slice(0, 200)}`);
+    const body = (await res!.json()) as { choices: { message: { content: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[] };
+    const msg = body.choices[0]!.message;
+    if (!msg.tool_calls || msg.tool_calls.length === 0) return { reply: (msg.content ?? "").trim(), steps };
+    messages.push({ role: "assistant", content: msg.content, tool_calls: msg.tool_calls.map((c) => ({ id: c.id, type: "function", function: c.function })) });
+    for (const call of msg.tool_calls) {
+      let input: unknown = {};
+      try {
+        input = JSON.parse(call.function.arguments || "{}");
+      } catch {
+        /* the tool reports bad input */
+      }
+      const r = await callTool(ctx, call.function.name, input);
+      const output = r.ok ? r.result : r.error;
+      steps.push({ tool: call.function.name, input, ok: r.ok, output });
+      const text = JSON.stringify(output, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
+      messages.push({ role: "tool", tool_call_id: call.id, content: (r.ok ? text : `ERROR: ${output}`).slice(0, 12_000) });
+    }
+  }
+  return { reply: "I stopped after several steps without finishing; please narrow the request.", steps };
+}

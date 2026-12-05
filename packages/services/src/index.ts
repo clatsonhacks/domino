@@ -19,3 +19,4 @@ export * from "./agent/accounts.js";
 export * from "./agent/tools.js";
 export * from "./agent/runtime.js";
 export * from "./agent/mcp.js";
+export * from "./agent/chat.js";

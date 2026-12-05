@@ -107,6 +107,11 @@ export class AccountStore {
     return { account, apiKey };
   }
 
+  /** Accounts created on a UTC day (to cap how much HBAR the operator gives away). */
+  async createdOn(day = today()): Promise<number> {
+    return Object.values(await this.all()).filter((a) => a.createdAt.slice(0, 10) === day).length;
+  }
+
   async byApiKey(apiKey: string): Promise<AgentAccount | undefined> {
     const h = hashKey(apiKey);
     return Object.values(await this.all()).find((a) => a.apiKeyHash === h);

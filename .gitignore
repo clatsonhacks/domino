@@ -9,3 +9,4 @@ contracts/broadcast/
 next-env.d.ts
 *.tsbuildinfo
 .domino/
+.env*.local

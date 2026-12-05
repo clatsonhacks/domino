@@ -195,6 +195,7 @@ API key (shown once, keep it secret): ${apiKey}`);
           network: config.env.HEDERA_NETWORK,
           treasury: rt.treasury ? () => rt.treasury!.status() : undefined,
           markets: rt.markets,
+          agent: rt.agent,
           writeToken: process.env.DOMINO_API_TOKEN,
         }).listen(port, () => console.log(`Domino API on http://localhost:${port}/api/chains`));
         return; // keep serving

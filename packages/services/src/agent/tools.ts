@@ -271,6 +271,7 @@ export const TOOLS: Tool[] = [
         limits: { perTrade: fmt(BigInt(user.limits.perTradeUnits)), daily: fmt(BigInt(user.limits.dailyUnits)), killed: user.limits.killed, allowedMarkets: user.limits.allowedMarkets ?? "all" },
         today: { spent: fmt(BigInt(user.usage.spentUnits)), launches: user.usage.launches },
         rules: user.rules.filter((x) => !x.firedAt),
+        recentRuleResults: user.rules.filter((x) => x.firedAt).slice(-5).map((x) => ({ rule: x.id, kind: x.kind, firedAt: x.firedAt, result: x.result })),
         positions,
       };
     },
