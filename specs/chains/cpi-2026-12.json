@@ -1,0 +1,61 @@
+{
+  "id": "cpi-2026-12",
+  "title": "November CPI (Dec 10, 2026, 8:30am ET) -> January cut odds -> dollar -> HBAR",
+  "commitDeadline": "2026-12-10T13:00:00Z",
+  "nodes": [
+    {
+      "id": "cpi_hot",
+      "label": "CPI YoY at or above the pre-registered threshold (set to consensus before registering)",
+      "parent": null,
+      "linkType": "root:cpi",
+      "source": {
+        "kind": "release_value",
+        "series": "BLS CPI-U all items, 12-month change (CUUR0000SA0)",
+        "comparator": ">=",
+        "value": 3.0
+      },
+      "window": { "start": "2026-12-10T13:30:00Z", "end": "2026-12-10T13:35:00Z" }
+    },
+    {
+      "id": "jan_cut_odds_down",
+      "label": "Kalshi January cut probability down >= 5pp by 10:30am ET",
+      "parent": "cpi_hot",
+      "linkType": "cpi->cut_odds",
+      "source": {
+        "kind": "kalshi_shift",
+        "marketTicker": "SET_BEFORE_REGISTERING",
+        "direction": "down",
+        "minChangePp": 5
+      },
+      "window": { "start": "2026-12-10T13:35:00Z", "end": "2026-12-10T15:30:00Z" }
+    },
+    {
+      "id": "dxy_up",
+      "label": "Dollar index up >= 0.15% in the next 90 minutes",
+      "parent": "jan_cut_odds_down",
+      "linkType": "cut_odds->dxy",
+      "source": {
+        "kind": "pyth_move",
+        "feedId": "0x710afe0041a07156bfd71971160c78a326bf8121403e0d4e140d06bea0353b7f",
+        "symbol": "FX.USDXY",
+        "direction": "up",
+        "threshold": { "unit": "pct", "value": 0.15 }
+      },
+      "window": { "start": "2026-12-10T15:30:00Z", "end": "2026-12-10T17:00:00Z" }
+    },
+    {
+      "id": "hbar_down",
+      "label": "HBAR down >= 1.5% in the next 4 hours",
+      "parent": "dxy_up",
+      "linkType": "dxy->hbar",
+      "source": {
+        "kind": "pyth_move",
+        "feedId": "0x3728e591097635310e6341af53db8b7ee42da9b3a8d918f9463ce9cca886dfbd",
+        "symbol": "Crypto.HBAR/USD",
+        "direction": "down",
+        "threshold": { "unit": "pct", "value": 1.5 }
+      },
+      "window": { "start": "2026-12-10T17:00:00Z", "end": "2026-12-10T21:00:00Z" }
+    }
+  ]
+}
