@@ -25,8 +25,18 @@ declare global {
 
 const pub = createPublicClient({ chain: HEDERA, transport: http(RPC) });
 
-type WalletState = { address: Address | null; error: string | null; set(p: Partial<Pick<WalletState, "address" | "error">>): void };
-export const useWallet = create<WalletState>()((set) => ({ address: null, error: null, set: (p) => set(p) }));
+type WalletState = { address: Address | null; error: string | null; busy: boolean; set(p: Partial<Pick<WalletState, "address" | "error" | "busy">>): void };
+export const useWallet = create<WalletState>()((set) => ({ address: null, error: null, busy: false, set: (p) => set(p) }));
+
+/** Wallet errors in plain words (EIP-1193 codes). */
+export function walletError(e: unknown): string {
+  const err = e as { code?: number; message?: string; cause?: { code?: number } };
+  const code = err.code ?? err.cause?.code;
+  if (code === 4001) return "You rejected the request in MetaMask.";
+  if (code === -32002) return "MetaMask already has a request waiting: click the MetaMask icon in the browser toolbar and answer it.";
+  if (code === 4100) return "MetaMask has not authorised this site for that account: open MetaMask and connect it to this page.";
+  return (err.message ?? "the wallet refused").split("\n")[0]!.trim();
+}
 
 /**
  * The injected wallet to use. With several wallet extensions installed,
@@ -56,19 +66,29 @@ async function ensureHedera(eth: EIP1193Provider) {
 }
 
 export async function connectWallet(): Promise<Address | null> {
+  const st = useWallet.getState();
   const eth = provider();
   if (!eth) {
-    useWallet.getState().set({ error: "No wallet found. Install MetaMask, then reload." });
+    st.set({ error: "No wallet in this browser. Open the site in Chrome (or Brave/Edge) with the MetaMask extension installed, then reload." });
     return null;
   }
+  st.set({ busy: true, error: null });
   try {
     const [a] = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
-    await ensureHedera(eth);
-    useWallet.getState().set({ address: a ?? null, error: null });
-    return a ?? null;
+    if (!a) throw new Error("MetaMask did not share an account");
+    // connected from here on; switching the network is a second, separate prompt
+    st.set({ address: a });
+    try {
+      await ensureHedera(eth);
+    } catch (e) {
+      st.set({ error: `Connected, but not on Hedera Testnet yet: ${walletError(e)} You can retry from the wallet button.` });
+    }
+    return a;
   } catch (e) {
-    useWallet.getState().set({ error: (e as Error).message.split("\n")[0] ?? "the wallet refused" });
+    st.set({ error: walletError(e) });
     return null;
+  } finally {
+    useWallet.getState().set({ busy: false });
   }
 }
 

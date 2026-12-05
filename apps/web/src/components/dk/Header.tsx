@@ -42,21 +42,31 @@ function Agent() {
 
 /** MetaMask (any injected wallet) on Hedera testnet: the default way to trade. */
 function Wallet() {
-  const address = useWallet((s) => s.address);
+  const { address, busy, error, set } = useWallet();
   const { data } = useWalletInfo();
   useEffect(() => watchWallet(), []);
-  if (!address)
-    return (
-      <button className="dk-connect is-wallet" onClick={() => void connectWallet()} title="Connect MetaMask on Hedera testnet">
-        <i />
-        Connect wallet
-      </button>
-    );
   return (
-    <Link href="/portfolio" className="dk-connect is-on is-wallet" title={`${address} on Hedera testnet`}>
-      <i />
-      {data ? `${Number(data.tUSDC).toFixed(2)} tUSDC` : shortAddr(address)}
-    </Link>
+    <span className="dk-walletbox">
+      {address ? (
+        <Link href="/portfolio" className="dk-connect is-on is-wallet" title={`${address} on Hedera testnet`}>
+          <i />
+          {data ? `${Number(data.tUSDC).toFixed(2)} tUSDC` : shortAddr(address)}
+        </Link>
+      ) : (
+        <button className="dk-connect is-wallet" disabled={busy} onClick={() => void connectWallet()} title="Connect MetaMask on Hedera testnet">
+          <i />
+          {busy ? "Check MetaMask…" : "Connect wallet"}
+        </button>
+      )}
+      {error && (
+        <span className="dk-walletbox__err" role="alert">
+          {error}
+          <button aria-label="Dismiss" onClick={() => set({ error: null })}>
+            ×
+          </button>
+        </span>
+      )}
+    </span>
   );
 }
 
