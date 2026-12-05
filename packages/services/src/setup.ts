@@ -83,7 +83,7 @@ async function readEnvFile(path = ENV): Promise<Record<string, string>> {
 
 // ------------------------------------------------------------------ EVM wallets
 
-const ROLE_WALLETS = ["owner", "settler", "approver", "recovery"] as const;
+const ROLE_WALLETS = ["owner", "settler", "approver", "recovery", "market-resolver"] as const;
 
 export async function setupWallets(log: (m: string) => void = console.log) {
   const wallets = await readJson<Wallets>(WALLETS, {});
@@ -102,6 +102,9 @@ export async function setupWallets(log: (m: string) => void = console.log) {
     APPROVER_PRIVATE_KEY: wallets.approver!.privateKey!,
     RECOVERY_ADDRESS: wallets.recovery!.address,
     PAYEES: payees.join(","),
+    // Domino Markets: the account that reports node outcomes to market contracts (kept apart from the creator).
+    MARKET_RESOLVER_KEY: wallets["market-resolver"]!.privateKey!,
+    MARKET_RESOLVER_ADDRESS: wallets["market-resolver"]!.address,
     BASE_SEPOLIA_RPC_URL: "https://sepolia.base.org",
   });
   log(`.env: set ${filled.length ? filled.join(", ") : "nothing (already set)"}`);

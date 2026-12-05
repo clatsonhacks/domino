@@ -174,6 +174,8 @@ The Pyth Terminal page showed the free plan cannot generate API keys; the key no
 
 ## 5. Next big step: Domino Markets
 
+The step-by-step working plan and live status for this are in [MARKETS_PLAN.md](MARKETS_PLAN.md); this section is the original design.
+
 ### 5.1 The idea, improved
 
 Today Domino *forecasts* chains. A prediction market lets **people** put a price on events too. The improvement is to keep the market simple on the surface and do the linking underneath:

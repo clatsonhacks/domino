@@ -1,0 +1,13 @@
+{
+  "network": "Base Sepolia",
+  "chainId": 84532,
+  "collateral": "0xf3d5cb41109d3d542b191e3303e11e7c5dcbb046",
+  "collateralSymbol": "tUSDC",
+  "factory": "0xfe5ebff7294764f5d6d7f4054a6f4d3cf20b06be",
+  "deployer": "0x5AF7EEEE1BdB4eF6cf0cD5486D38D4200C2894F6",
+  "txs": {
+    "collateral": "0xbde27c843fb83dd8e3634cf149ab3cbfc446928b04ad3e3284b5943684206c97",
+    "factory": "0x1503604d91d255c3182a50350bc35a5d9194414d2302c1a1c25e5c620e00e776"
+  },
+  "deployedAt": "2026-12-05T12:37:31.280Z"
+}
