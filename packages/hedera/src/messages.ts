@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import {
   canonicalJson,
+  sha256Hex,
   type ChainSpec,
   type CommitMessage,
   type Resolution,
@@ -95,7 +95,7 @@ export type DominoMessage =
   | PayoutMessage;
 
 export function specHash(spec: ChainSpec): string {
-  return createHash("sha256").update(canonicalJson(spec)).digest("hex");
+  return sha256Hex(canonicalJson(spec));
 }
 
 export function makeRegister(spec: ChainSpec): RegisterMessage {

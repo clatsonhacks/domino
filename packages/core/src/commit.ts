@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { ChainForecast } from "./forecast.js";
 
 /**
@@ -21,13 +22,20 @@ export function canonicalJson(value: unknown): string {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
 }
 
+/** sha256 of a UTF-8 string, hex. Works in Node and browsers (used by the dashboard's verifier). */
+export function sha256Hex(text: string): string {
+  return bytesToHex(sha256(utf8ToBytes(text)));
+}
+
 export function newSalt(): string {
-  return randomBytes(32).toString("hex");
+  const b = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(b);
+  return bytesToHex(b);
 }
 
 export function commitHash(forecast: ChainForecast, salt: string): string {
   if (!/^[0-9a-f]{64}$/.test(salt)) throw new Error("salt must be 32 bytes of lowercase hex");
-  return createHash("sha256").update(canonicalJson({ forecast, salt })).digest("hex");
+  return sha256Hex(canonicalJson({ forecast, salt }));
 }
 
 export interface CommitMessage {

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { hourlyCryptoChain } from "@domino/core";
 import { createApi } from "./api.js";
 import { createRuntime } from "./runtime.js";
+import { runSim } from "./sim.js";
 
 const HELP = `domino <command>
 
@@ -18,11 +19,13 @@ const HELP = `domino <command>
   chains                     list registered chains
   daemon [intervalSec]       run every step on a schedule (default 30s) and keep an hourly chain queued
   api [port]                 serve the dashboard API (default API_PORT or 8787)
+  sim [port]                 local simulation network: in-memory HCS, synthetic market, fast chains
 `;
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (!cmd || cmd === "help" || cmd === "--help") return void console.log(HELP);
+  if (cmd === "sim") return void (await runSim({ port: args[0] ? Number(args[0]) : undefined }));
   const needsModel = cmd === "chain:forecast" || cmd === "daemon";
   const rt = await createRuntime({ model: needsModel ? undefined : null });
   const { domino, config, store } = rt;

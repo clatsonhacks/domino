@@ -22,6 +22,14 @@ interface MirrorMessage {
   } | null;
 }
 
+/** Base64 decode without Node's Buffer, so the ledger can be rebuilt in a browser. */
+export function fromBase64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 /** Convert a consensus timestamp "seconds.nanos" to milliseconds. */
 export function consensusMs(ts: string): number {
   const [s, n = "0"] = ts.split(".");
@@ -58,7 +66,7 @@ export function assemble(raw: MirrorMessage[]): TopicRecord[] {
   for (const m of raw) {
     const ci = m.chunk_info;
     if (!ci || ci.total <= 1) {
-      const msg = decodeMessage(Buffer.from(m.message, "base64"));
+      const msg = decodeMessage(fromBase64(m.message));
       if (msg) out.push(toRecord(m, msg));
       continue;
     }
@@ -69,7 +77,13 @@ export function assemble(raw: MirrorMessage[]): TopicRecord[] {
     pending.set(key, parts);
     if (parts.length === ci.total) {
       parts.sort((a, b) => (a.chunk_info!.number - b.chunk_info!.number));
-      const bytes = Buffer.concat(parts.map((p) => Buffer.from(p.message, "base64")));
+      const chunks = parts.map((p) => fromBase64(p.message));
+      const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+      let off = 0;
+      for (const c of chunks) {
+        bytes.set(c, off);
+        off += c.length;
+      }
       const msg = decodeMessage(bytes);
       // The message counts from its last chunk's consensus time.
       if (msg) out.push(toRecord(parts[parts.length - 1]!, msg));
