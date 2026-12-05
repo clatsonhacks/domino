@@ -21,6 +21,11 @@ const HELP = `domino <command>
   daemon [intervalSec]       run every step on a schedule (default 30s) and keep an hourly chain queued
   api [port]                 serve the dashboard API (default API_PORT or 8787)
   sim [port]                 local simulation network: in-memory HCS, synthetic market, fast chains
+  market:draft <SYMBOL> <up|down> <pct> <startISO> [minutes]
+                             propose the chain behind a target event (e.g. Crypto.ETH/USD down 1 2026-12-09T21:00:00Z 60)
+  market:launch <draft.json|spec.json> [b] [network]
+                             register the chain and request a market; the daemon opens it after the agents forecast
+  markets                    list markets on every network
   setup:wallets              generate Base Sepolia wallets (treasury roles + agent payees) into .env (offline)
   setup:hedera               create all Hedera testnet accounts from the operator and write keys (.env, .domino/)
 `;
@@ -79,6 +84,36 @@ async function main() {
         console.log(JSON.stringify({ topic: entry.topicId, agents: ledger.agents.map((a) => ({ id: a.agentId, revealed: !!a.forecast })), outcomes: ledger.outcomes, unresolved: ledger.unresolved, rejected: ledger.rejected }, null, 2));
         break;
       }
+      case "market:draft": {
+        if (!rt.markets) throw new Error("markets are not deployed");
+        const [symbol, direction, pct, start, minutes] = args;
+        if (!symbol || !direction || !pct || !start) throw new Error("usage: market:draft <SYMBOL> <up|down> <pct> <startISO> [minutes]");
+        const d = await rt.markets.draft({ symbol: symbol as never, direction: direction as "up" | "down", thresholdPct: Number(pct), start, minutes: Number(minutes ?? 60) });
+        const file = `${config.env.DOMINO_DATA_DIR}/drafts/${d.spec.id}.json`;
+        await (await import("node:fs/promises")).mkdir(`${config.env.DOMINO_DATA_DIR}/drafts`, { recursive: true });
+        await (await import("node:fs/promises")).writeFile(file, JSON.stringify(d, null, 2));
+        console.log(`chain: ${d.spec.title}  (${d.historyHours}h of history)`);
+        for (const l of d.links)
+          console.log(`  ${l.fromLabel} -> ${l.toLabel}: ${(l.pGivenParent * 100).toFixed(0)}% after the driver (n=${l.nParent}) vs ${(l.pGivenNotParent * 100).toFixed(0)}% otherwise (n=${l.nNotParent}), z=${l.z.toFixed(1)} ${l.supported ? "SUPPORTED" : "weak"}`);
+        for (const n of d.notes) console.log(`  note: ${n}`);
+        console.log(`saved ${file}`);
+        break;
+      }
+      case "market:launch": {
+        if (!rt.markets) throw new Error("markets are not deployed");
+        if (!args[0]) throw new Error("usage: market:launch <draft.json|spec.json> [b] [network]");
+        const raw = JSON.parse(await readFile(args[0], "utf8")) as { spec?: unknown };
+        const spec = parseChainSpec(raw.spec ?? raw);
+        assertEntitled(spec);
+        const e = await rt.markets.launch(spec, { b: args[1] ? Number(args[1]) : undefined, network: args[2] as never });
+        console.log(`${e.chainId} registered on topic ${e.topicId}; market requested on ${(e as { market?: { network: string } }).market?.network}. The daemon opens it once the agents have forecast (${config.env.FORECAST_LEAD_MIN} min before ${e.spec.commitDeadline}).`);
+        break;
+      }
+      case "markets":
+        if (!rt.markets) throw new Error("markets are not deployed");
+        for (const m of await rt.markets.list())
+          console.log(`${m.network.padEnd(15)} ${m.address}  ${m.view.chainId}  ${m.view.status}  ${m.view.nodePrices.map((p) => `${(Number(p) / 1e16).toFixed(1)}%`).join(" / ")}`);
+        break;
       case "chains":
         for (const c of await store.chains()) console.log(`${c.chainId}\t${c.topicId}\tdeadline ${c.spec.commitDeadline}`);
         break;
@@ -90,6 +125,7 @@ async function main() {
           await domino.tick();
           if (rt.markets) {
             try {
+              await rt.markets.createPending();
               await rt.markets.relay();
             } catch (e) {
               console.error(`markets relay: ${(e as Error).message}`);
@@ -115,6 +151,8 @@ async function main() {
           registryTopic: config.env.DOMINO_REGISTRY_TOPIC,
           network: config.env.HEDERA_NETWORK,
           treasury: rt.treasury ? () => rt.treasury!.status() : undefined,
+          markets: rt.markets,
+          writeToken: process.env.DOMINO_API_TOKEN,
         }).listen(port, () => console.log(`Domino API on http://localhost:${port}/api/chains`));
         return; // keep serving
       }

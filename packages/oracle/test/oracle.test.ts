@@ -90,3 +90,39 @@ describe("KalshiClient", () => {
     expect(await k.impliedProbability("T")).toBeCloseTo(0.37, 10);
   });
 });
+
+describe("PythClient.history with a closed market", () => {
+  it("keeps the open feeds' samples when one feed has no print", async () => {
+    const { PythClient } = await import("../src/index.js");
+    const open = "aa".repeat(32);
+    const closed = "bb".repeat(32);
+    const fetch = async (url: string) => {
+      const ids = [...url.matchAll(/ids\[\]=([0-9a-f]+)/g)].map((m) => m[1]);
+      if (ids.includes(closed)) return { ok: false, status: 404, json: async () => ({}) };
+      const t = Number(url.match(/price\/(\d+)/)![1]);
+      return { ok: true, status: 200, json: async () => ({ binary: { data: ["00"] }, parsed: ids.map((id) => ({ id, price: { price: "100", conf: "1", expo: 0, publish_time: t } })) }) };
+    };
+    const c = new PythClient({ fetch });
+    const h = await c.history([`0x${open}`, `0x${closed}`], 1000, 4600, 1200);
+    expect(h[`0x${open}`]).toHaveLength(4);
+    expect(h[`0x${closed}`]).toHaveLength(0);
+  });
+});
+
+describe("PythClient rate limits", () => {
+  it("waits out a 429 and keeps the sample", async () => {
+    const { PythClient } = await import("../src/index.js");
+    let calls = 0;
+    const waits: number[] = [];
+    const id = "aa".repeat(32);
+    const fetch = async () => {
+      calls++;
+      if (calls === 1) return { ok: false, status: 429, headers: { get: () => "3" }, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ binary: { data: ["00"] }, parsed: [{ id, price: { price: "5", conf: "1", expo: 0, publish_time: 10 } }] }) };
+    };
+    const c = new PythClient({ fetch: fetch as never, sleep: async (ms) => void waits.push(ms) });
+    const [p] = await c.at([`0x${id}`], 10);
+    expect(p!.price).toBe(5);
+    expect(waits[0]).toBeGreaterThanOrEqual(3000);
+  });
+});

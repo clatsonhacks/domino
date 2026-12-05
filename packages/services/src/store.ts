@@ -63,6 +63,16 @@ export class DataStore {
     await this.writeJson("chains.json", [...all, entry]);
   }
 
+  /** Replace a chain's local record (e.g. to attach a market request). The spec itself never changes. */
+  async updateChain(entry: ChainEntry): Promise<void> {
+    const all = await this.chains();
+    const i = all.findIndex((c) => c.chainId === entry.chainId);
+    if (i < 0) throw new Error(`unknown chain ${entry.chainId}`);
+    if (all[i]!.specHash !== entry.specHash) throw new Error("the spec of a registered chain cannot change");
+    all[i] = entry;
+    await this.writeJson("chains.json", all);
+  }
+
   round(chainId: string): Promise<RoundResult | undefined> {
     return this.readJson<RoundResult | undefined>(`rounds/${chainId}.json`, undefined);
   }

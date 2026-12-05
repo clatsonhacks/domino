@@ -276,17 +276,52 @@ export class PythMcpClient implements PriceSource {
     const [resSec, resolution] = RESOLUTIONS.find(([s]) => s >= stepSec && (toSec - fromSec) / s <= 500) ?? RESOLUTIONS.at(-1)!;
     const out: Record<string, PythPrint[]> = {};
     for (const id of feedIds) {
-      const { body, hash } = await this.tool("get_candlestick_data", {
+      let res: { body: unknown; hash: string };
+      try {
+        res = await this.tool("get_candlestick_data", {
         symbol: this.symbol(id),
         resolution,
         from: Math.floor(fromSec),
         to: Math.floor(toSec),
-      });
+        });
+      } catch {
+        out[norm(id)] = [];
+        continue;
+      }
+      const { body, hash } = res;
       out[norm(id)] = findCandles(body)
         .map(([start, close]) => ({ feedId: norm(id), price: close, conf: 0, publishTime: start + resSec, updateHash: hash, updateData: [] }))
         .filter((p) => p.publishTime <= toSec)
         .sort((a, b) => a.publishTime - b.publishTime);
     }
     return out;
+  }
+}
+
+/**
+ * Hermes for point lookups (`latest`, `at`: real-time, signed updates, used to resolve events) and
+ * the Pyth MCP server for `history` (one candlestick call per feed instead of hundreds of sampled
+ * Hermes requests, which hit Hermes rate limits). Both use the same Pyth Pro key.
+ */
+export class HybridPriceSource implements PriceSource {
+  constructor(
+    private readonly points: PriceSource,
+    private readonly candles: PriceSource,
+  ) {}
+
+  latest(feedIds: string[]) {
+    return this.points.latest(feedIds);
+  }
+
+  at(feedIds: string[], unixSec: number) {
+    return this.points.at(feedIds, unixSec);
+  }
+
+  async history(feedIds: string[], fromSec: number, toSec: number, stepSec: number) {
+    try {
+      return await this.candles.history(feedIds, fromSec, toSec, stepSec);
+    } catch {
+      return this.points.history(feedIds, fromSec, toSec, stepSec);
+    }
   }
 }

@@ -11,6 +11,9 @@ export interface PythClientOptions {
   baseUrl?: string;
   apiKey?: string;
   fetch?: FetchLike;
+  /** Retries after HTTP 429 (default 4). */
+  maxRetries?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** A price print plus the signed update it came from, so anyone can re-check a resolution. */
@@ -49,8 +52,12 @@ export class PythClient implements PriceSource {
   private readonly baseUrl: string;
   private readonly headers: Record<string, string>;
   private readonly fetchImpl: FetchLike;
+  private readonly maxRetries: number;
+  private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(opts: PythClientOptions = {}) {
+    this.maxRetries = opts.maxRetries ?? 4;
+    this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.baseUrl = (opts.baseUrl ?? "https://hermes.pyth.network").replace(/\/$/, "");
     // Hermes has required an API key since the Aug 26, 2026 Pyth Core upgrade, sent as a bearer token.
     this.headers = opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {};
@@ -77,7 +84,7 @@ export class PythClient implements PriceSource {
     fromSec: number,
     toSec: number,
     stepSec: number,
-    concurrency = 6,
+    concurrency = 2,
   ): Promise<Record<string, PythPrint[]>> {
     if (stepSec <= 0 || toSec <= fromSec) throw new Error("bad history range");
     const times: number[] = [];
@@ -90,7 +97,17 @@ export class PythClient implements PriceSource {
         try {
           for (const p of await this.at(feedIds, t)) out[p.feedId]!.push(p);
         } catch {
-          /* skip missing sample */
+          // One closed market (e.g. FX or gold at the weekend) fails the whole batch: retry each
+          // feed alone so only that feed loses the sample.
+          if (feedIds.length > 1) {
+            for (const id of feedIds) {
+              try {
+                for (const p of await this.at([id], t)) out[p.feedId]!.push(p);
+              } catch {
+                /* this feed has no print at t */
+              }
+            }
+          }
         }
       }
     };
@@ -108,7 +125,14 @@ export class PythClient implements PriceSource {
   }
 
   private async get(path: string, feedIds: string[]): Promise<PythPrint[]> {
-    const res = await this.fetchImpl(this.baseUrl + path, { headers: this.headers });
+    let res = await this.fetchImpl(this.baseUrl + path, { headers: this.headers });
+    // Rate limited: wait as told (Retry-After, capped) and try again, instead of losing the sample.
+    for (let attempt = 0; res.status === 429 && attempt < this.maxRetries; attempt++) {
+      const ra = Number((res as { headers?: { get(n: string): string | null } }).headers?.get?.("retry-after"));
+      const waitMs = Math.min(60_000, Number.isFinite(ra) && ra > 0 ? ra * 1000 : 2000 * 2 ** attempt);
+      await this.sleep(waitMs + 200);
+      res = await this.fetchImpl(this.baseUrl + path, { headers: this.headers });
+    }
     if (!res.ok) {
       const hint = res.status === 401 || res.status === 403 ? " (check PYTH_API_KEY)" : "";
       throw new Error(`Hermes request failed: HTTP ${res.status}${hint}`);

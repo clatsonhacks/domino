@@ -1,11 +1,10 @@
 import { ClaudeForecastModel, GroqForecastModel, type ForecastModel } from "@domino/agents";
-import { BlsClient, KalshiClient, PythClient, PythMcpClient, type PriceSource } from "@domino/oracle";
-import { loadDeployments, MarketsClient } from "@domino/markets";
+import { BlsClient, HybridPriceSource, KalshiClient, PythClient, PythMcpClient, type PriceSource } from "@domino/oracle";
 import { openTreasury } from "@domino/treasury";
 import { loadConfig, type Config } from "./config.js";
 import { Domino, type PayoutRelay } from "./domino.js";
 import { HederaWriter, MirrorReader } from "./io.js";
-import { relayMarkets, type MarketRelayResult } from "./marketrelay.js";
+import { createMarketOps, type MarketOps } from "./marketops.js";
 import { DataStore } from "./store.js";
 import type { TreasuryStatusResponse } from "./treasury-contract.js";
 
@@ -16,7 +15,7 @@ export interface Runtime {
   writer: HederaWriter;
   pyth: PriceSource;
   /** Present when MARKET_RESOLVER_KEY is set and the markets are deployed: reports HCS resolutions to market contracts. */
-  markets?: { relay(): Promise<MarketRelayResult> };
+  markets?: MarketOps;
   /** Present when BLOX_ACCOUNT_ADDRESS and PAYOUT_VAULT_ADDRESS are set. */
   treasury?: {
     status(): Promise<TreasuryStatusResponse>;
@@ -37,9 +36,16 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
   const reader = new MirrorReader(config.env.HEDERA_MIRROR_URL);
   const e = config.env;
   // The free Pyth plan has no Hermes key but does give MCP access; prefer MCP when its token is set.
+  const mcpSymbols = e.PYTH_MCP_SYMBOLS ? JSON.parse(e.PYTH_MCP_SYMBOLS) : undefined;
   const pyth: PriceSource = e.PYTH_PRO_ACCESS_TOKEN
-    ? new PythMcpClient({ accessToken: e.PYTH_PRO_ACCESS_TOKEN, url: e.PYTH_MCP_URL, symbols: e.PYTH_MCP_SYMBOLS ? JSON.parse(e.PYTH_MCP_SYMBOLS) : undefined })
-    : new PythClient({ baseUrl: e.PYTH_HERMES_URL, apiKey: e.PYTH_API_KEY });
+    ? new PythMcpClient({ accessToken: e.PYTH_PRO_ACCESS_TOKEN, url: e.PYTH_MCP_URL, symbols: mcpSymbols })
+    : e.PYTH_API_KEY
+      ? // Hermes resolves (signed, real-time); MCP candles give history in one call per feed.
+        new HybridPriceSource(
+          new PythClient({ baseUrl: e.PYTH_HERMES_URL, apiKey: e.PYTH_API_KEY }),
+          new PythMcpClient({ accessToken: e.PYTH_API_KEY, url: e.PYTH_MCP_URL, symbols: mcpSymbols, perMinute: 30, perHour: 600 }),
+        )
+      : new PythClient({ baseUrl: e.PYTH_HERMES_URL });
   const priceDelaySec = e.PYTH_DELAY_SEC ?? (e.PYTH_PRO_ACCESS_TOKEN ? 960 : 0);
   const kalshi = new KalshiClient({ baseUrl: config.env.KALSHI_API_URL });
   const bls = new BlsClient({ apiKey: config.env.BLS_API_KEY });
@@ -56,43 +62,6 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
   const llm = e.DOMINO_LLM ?? (e.GROQ_API_KEY ? "groq" : "claude");
   let markets: Runtime["markets"];
   const log = opts.log ?? ((m: string) => console.log(`${new Date().toISOString()} ${m}`));
-  if (process.env.MARKET_RESOLVER_KEY) {
-    // One client per network with a deployment (Hedera testnet is home; Base Sepolia holds the first market).
-    const deployments = await loadDeployments();
-    const clients = deployments.map((dep) => ({
-      network: dep.key ?? "base-sepolia",
-      client: new MarketsClient({
-        network: dep.key ?? "base-sepolia",
-        factory: dep.factory,
-        collateral: dep.collateral,
-        privateKey: process.env.MARKET_RESOLVER_KEY as `0x${string}`,
-      }),
-    }));
-    if (clients.length > 0) {
-      markets = {
-        relay: async () => {
-          const total: MarketRelayResult = { resolved: 0, cancelled: 0, skipped: 0, errors: 0 };
-          for (const { network, client } of clients) {
-            const r = await relayMarkets(
-              client,
-              {
-                async chain(chainId) {
-                  if (!(await store.chain(chainId))) return undefined;
-                  const { entry, ledger } = await domino.ledger(chainId);
-                  return { spec: entry.spec, ledger };
-                },
-              },
-              (m) => log(`[${network}] ${m}`),
-            );
-            for (const k of Object.keys(total) as (keyof MarketRelayResult)[]) total[k] += r[k];
-          }
-          return total;
-        },
-      };
-    } else {
-      log("markets relay disabled: no market deployments");
-    }
-  }
   const model =
     opts.model === null
       ? undefined
@@ -117,5 +86,10 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
     relay,
     log: opts.log ?? ((m) => console.log(`${new Date().toISOString()} ${m}`)),
   });
+  try {
+    markets = await createMarketOps({ store, domino, pyth, log });
+  } catch (e) {
+    log(`markets disabled: ${(e as Error).message}`);
+  }
   return { config, store, domino, writer, pyth, treasury, markets };
 }
