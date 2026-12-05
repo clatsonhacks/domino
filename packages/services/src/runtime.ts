@@ -1,5 +1,5 @@
 import { ClaudeForecastModel, type ForecastModel } from "@domino/agents";
-import { BlsClient, KalshiClient, PythClient } from "@domino/oracle";
+import { BlsClient, KalshiClient, PythClient, PythMcpClient, type PriceSource } from "@domino/oracle";
 import { openTreasury } from "@domino/treasury";
 import { loadConfig, type Config } from "./config.js";
 import { Domino, type PayoutRelay } from "./domino.js";
@@ -12,7 +12,7 @@ export interface Runtime {
   store: DataStore;
   domino: Domino;
   writer: HederaWriter;
-  pyth: PythClient;
+  pyth: PriceSource;
   /** Present when BLOX_ACCOUNT_ADDRESS and PAYOUT_VAULT_ADDRESS are set. */
   treasury?: {
     status(): Promise<TreasuryStatusResponse>;
@@ -31,7 +31,12 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
   const store = new DataStore(config.env.DOMINO_DATA_DIR);
   const writer = new HederaWriter(config.env.HEDERA_NETWORK, config.operator);
   const reader = new MirrorReader(config.env.HEDERA_MIRROR_URL);
-  const pyth = new PythClient({ baseUrl: config.env.PYTH_HERMES_URL, apiKey: config.env.PYTH_API_KEY });
+  const e = config.env;
+  // The free Pyth plan has no Hermes key but does give MCP access; prefer MCP when its token is set.
+  const pyth: PriceSource = e.PYTH_PRO_ACCESS_TOKEN
+    ? new PythMcpClient({ accessToken: e.PYTH_PRO_ACCESS_TOKEN, url: e.PYTH_MCP_URL, symbols: e.PYTH_MCP_SYMBOLS ? JSON.parse(e.PYTH_MCP_SYMBOLS) : undefined })
+    : new PythClient({ baseUrl: e.PYTH_HERMES_URL, apiKey: e.PYTH_API_KEY });
+  const priceDelaySec = e.PYTH_DELAY_SEC ?? (e.PYTH_PRO_ACCESS_TOKEN ? 960 : 0);
   const kalshi = new KalshiClient({ baseUrl: config.env.KALSHI_API_URL });
   const bls = new BlsClient({ apiKey: config.env.BLS_API_KEY });
   let treasury: Runtime["treasury"];
@@ -58,6 +63,7 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
     },
     reader,
     pyth,
+    priceDelaySec,
     kalshi,
     bls,
     model,

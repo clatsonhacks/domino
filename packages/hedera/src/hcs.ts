@@ -51,11 +51,14 @@ export async function createChainTopic(client: Client, memo: string): Promise<st
 
 /** Submit a Domino message; large messages (e.g. register, reveal) are chunked automatically. */
 export async function submit(client: Client, topicId: string, msg: DominoMessage): Promise<{ sequenceNumber: number }> {
-  const tx = await new TopicMessageSubmitTransaction()
+  const responses = await new TopicMessageSubmitTransaction()
     .setTopicId(TopicId.fromString(topicId))
     .setMessage(encodeMessage(msg))
     .setMaxChunks(20)
-    .execute(client);
-  const receipt = await tx.getReceipt(client);
-  return { sequenceNumber: Number(receipt.topicSequenceNumber ?? 0) };
+    .executeAll(client);
+  // A chunked message counts from its last chunk (that is the sequence number readers see after
+  // reassembly), so wait for every chunk and return the last one's sequence number.
+  let sequenceNumber = 0;
+  for (const r of responses) sequenceNumber = Number((await r.getReceipt(client)).topicSequenceNumber ?? 0);
+  return { sequenceNumber };
 }

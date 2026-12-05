@@ -1,9 +1,9 @@
 import type { ChainSpec, PricePoint } from "@domino/core";
-import type { KalshiClient, PythClient } from "@domino/oracle";
+import type { KalshiClient, PriceSource } from "@domino/oracle";
 import { buildEvidence, gridStep, type EvidencePack, type Series } from "./evidence.js";
 
 export interface GatherOptions {
-  pyth: PythClient;
+  pyth: PriceSource;
   kalshi?: KalshiClient;
   /** How far back to sample, in hours. Capped by maxSamples * step. */
   lookbackHours?: number;

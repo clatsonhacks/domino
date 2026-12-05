@@ -3,7 +3,7 @@ import {
   type Resolution,
   resolvePythMove,
 } from "@domino/core";
-import type { PythClient } from "./pyth.js";
+import type { PriceSource } from "./pyth.js";
 
 export interface NodeEvidence {
   nodeId: string;
@@ -26,7 +26,7 @@ export interface ResolveOptions {
  */
 export async function resolvePriceNode(
   node: ChainNode,
-  pyth: PythClient,
+  pyth: PriceSource,
   opts: ResolveOptions = {},
 ): Promise<NodeEvidence> {
   if (node.source.kind !== "pyth_move") throw new Error(`node ${node.id} is not a Pyth price node`);

@@ -31,6 +31,13 @@ interface HermesResponse {
   parsed?: HermesParsed[];
 }
 
+/** Anything that serves Pyth prints: Hermes (`PythClient`) or the Pyth Pro MCP server (`PythMcpClient`). */
+export interface PriceSource {
+  latest(feedIds: string[]): Promise<PythPrint[]>;
+  at(feedIds: string[], unixSec: number): Promise<PythPrint[]>;
+  history(feedIds: string[], fromSec: number, toSec: number, stepSec: number): Promise<Record<string, PythPrint[]>>;
+}
+
 const strip0x = (id: string) => id.toLowerCase().replace(/^0x/, "");
 
 /** Convert Pyth's fixed-point integer representation to a float. */
@@ -38,7 +45,7 @@ export function scalePrice(raw: string, expo: number): number {
   return Number(raw) * 10 ** expo;
 }
 
-export class PythClient {
+export class PythClient implements PriceSource {
   private readonly baseUrl: string;
   private readonly headers: Record<string, string>;
   private readonly fetchImpl: FetchLike;

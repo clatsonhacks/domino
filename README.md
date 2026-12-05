@@ -89,6 +89,18 @@ Claude credentials: `ant auth login` (or set `ANTHROPIC_API_KEY`). The model def
 
 Before registering the CPI chain, set the `cpi_hot` threshold to the consensus estimate and the Kalshi market ticker.
 
+## Live on Hedera testnet
+
+| What | Link |
+|---|---|
+| Agent registry (self-registrations of the 4 specialists, the baseline and the trader) | [topic 0.0.11744097](https://hashscan.io/testnet/topic/0.0.11744097) |
+| FOMC chain, Dec 9, 2026 (spec registered; commits, reveals, resolutions and grades land here) | [topic 0.0.11744112](https://hashscan.io/testnet/topic/0.0.11744112) |
+| Specialist accounts | [policy-hawk 0.0.11744083](https://hashscan.io/testnet/account/0.0.11744083) · [rates-desk 0.0.11744084](https://hashscan.io/testnet/account/0.0.11744084) · [fx-macro 0.0.11744085](https://hashscan.io/testnet/account/0.0.11744085) · [crypto-flow 0.0.11744086](https://hashscan.io/testnet/account/0.0.11744086) |
+| Resolver / grader | [0.0.11744087](https://hashscan.io/testnet/account/0.0.11744087) / [0.0.11744088](https://hashscan.io/testnet/account/0.0.11744088) |
+| Trader / 2-of-2 trade vault | [0.0.11744090](https://hashscan.io/testnet/account/0.0.11744090) / [0.0.11744093](https://hashscan.io/testnet/account/0.0.11744093) |
+
+Pyth prices can come from the hosted Pyth Pro MCP server with the free plan's access token (`PYTH_PRO_ACCESS_TOKEN`): prices are 15 minutes delayed, so price nodes resolve 16 minutes after their window closes, and the client stays within the plan's rate limits (5 lookups a minute, 30 an hour) by batching feeds and using candles for history.
+
 ## Rules the code enforces
 
 HCS topics are open: anyone can submit anything. Nothing read from a topic is trusted until it passes these rules.

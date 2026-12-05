@@ -18,6 +18,13 @@ const Env = z.object({
   DOMINO_AGENT_KEYS: z.string().default(".domino/agent-keys.json"),
   PYTH_HERMES_URL: z.string().url().default("https://hermes.pyth.network"),
   PYTH_API_KEY: z.string().optional(),
+  /** Pyth Pro access token for the hosted MCP server (works on the free plan; prices delayed 15 min). Used instead of Hermes when set. */
+  PYTH_PRO_ACCESS_TOKEN: z.string().optional(),
+  PYTH_MCP_URL: z.string().url().optional(),
+  /** JSON map of Hermes feed id -> MCP symbol, when a default symbol name does not resolve. */
+  PYTH_MCP_SYMBOLS: z.string().optional(),
+  /** Seconds to wait after a window closes before resolving price nodes (default 960 with MCP, else 0). */
+  PYTH_DELAY_SEC: z.coerce.number().int().min(0).optional(),
   KALSHI_API_URL: z.string().url().default("https://api.elections.kalshi.com/trade-api/v2"),
   BLS_API_KEY: z.string().optional(),
   /** Reward pool per graded chain, in token base units (USDC has 6 decimals). */

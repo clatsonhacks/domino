@@ -7,12 +7,14 @@ import {
   type ChainSpec,
   type Resolution,
 } from "@domino/core";
-import { parseBlsSeries, resolvePriceNode, type BlsClient, type KalshiClient, type PythClient } from "@domino/oracle";
+import { parseBlsSeries, resolvePriceNode, type BlsClient, type KalshiClient, type PriceSource } from "@domino/oracle";
 import type { ResolutionMessage } from "@domino/hedera";
 import type { DataStore } from "./store.js";
 
 export interface ResolverDeps {
-  pyth: PythClient;
+  pyth: PriceSource;
+  /** Extra wait after a price window closes before resolving (the free Pyth MCP plan is 15 minutes delayed). */
+  priceDelaySec?: number;
   kalshi: KalshiClient;
   bls: BlsClient;
   store: DataStore;
@@ -72,7 +74,7 @@ export async function dueResolutions(
     const src = node.source;
 
     if (src.kind === "pyth_move") {
-      if (nowSec < end + PRICE_GRACE_SEC) continue;
+      if (nowSec < end + Math.max(PRICE_GRACE_SEC, deps.priceDelaySec ?? 0)) continue;
       let sigma: number | undefined;
       if (src.threshold.unit === "sigma") {
         const hist = await deps.pyth.history([src.feedId], start - SIGMA_LOOKBACK_SEC, start, 3600);
@@ -84,7 +86,7 @@ export async function dueResolutions(
         out.push(message(spec, node, ev.resolution, ev.evidence));
       } catch (e) {
         // Hermes outage: try again next tick. A missing print well after the window is final.
-        if (nowSec > end + 3600) {
+        if (nowSec > end + Math.max(PRICE_GRACE_SEC, deps.priceDelaySec ?? 0) + 3600) {
           out.push(message(spec, node, { status: "invalid", reason: `no prints: ${(e as Error).message}` }, []));
         }
       }
