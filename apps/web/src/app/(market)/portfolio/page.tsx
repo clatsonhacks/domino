@@ -4,6 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { Account } from "@/components/dk/Account";
+import { ConnectAI } from "@/components/dk/ConnectAI";
+import { WalletPanel } from "@/components/dk/WalletPanel";
+import { useWalletInfo } from "@/lib/wallet";
 import { useAgentUI } from "@/components/dk/agentStore";
 import { Facts, PageHead, Pill } from "@/components/dk/Page";
 import { callAgentTool, shortAddr, useAccount, useAgentKey } from "@/lib/markets";
@@ -14,6 +17,7 @@ export default function PortfolioPage() {
   const key = useAgentKey((s) => s.key);
   const ask = useAgentUI((s) => s.ask);
   const { data, isLoading, error } = useAccount();
+  const wallet = useWalletInfo().data;
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -35,26 +39,34 @@ export default function PortfolioPage() {
           label="portfolio"
           title="What you hold,"
           accent="and what the agent may do."
-          lede="Your agent account on Hedera testnet: balance, every position across linked markets, today's spending against your limits, and the rules the agent will act on while you are away."
-          authority={data ? `account ${shortAddr(data.address)}` : undefined}
+          lede="Trade from your own wallet: MetaMask on Hedera testnet signs every trade, and Domino never holds your keys. Optionally, give the Domino agent an account of its own with limits, so it can trade for you here, in Claude or in ChatGPT while you are away."
+          authority={wallet ? `wallet ${shortAddr(wallet.address)}` : data ? `agent ${shortAddr(data.address)}` : undefined}
         />
         <Facts
           items={[
-            ["Balance", data ? `${n(data.tUSDC).toFixed(2)} tUSDC` : "—"],
-            ["Positions value", data ? `${value.toFixed(2)} tUSDC` : "—"],
+            ["Wallet", wallet ? `${n(wallet.tUSDC).toFixed(2)} tUSDC` : "—"],
+            ["Agent account", data ? `${n(data.tUSDC).toFixed(2)} tUSDC` : "—"],
+            ["Agent positions", data ? `${value.toFixed(2)} tUSDC` : "—"],
             ["Spent today", data ? `${spent.toFixed(2)} / ${daily.toFixed(0)}` : "—"],
-            ["Open rules", data ? String(data.rules.length) : "—"],
           ]}
         />
 
+        <div className="dk-grid2" style={{ marginBottom: 28 }}>
+          <WalletPanel />
+          <ConnectAI />
+        </div>
+
+        <div className="dk-card__label" style={{ margin: "8px 0 14px" }}>
+          agent account · optional
+        </div>
         {!key ? (
           <div className="dk-grid2">
             <div className="dk-card">
               <div className="dk-card__head">
-                <span className="dk-card__label">no account connected</span>
+                <span className="dk-card__label">only if you want the agent to trade for you</span>
               </div>
               <p className="dk-card__body">
-                Connect your Domino key, or create a test account. It comes with test tUSDC, a 25 per trade and 100 per day limit, and its own address on Hedera.
+                You do not need this to trade: your wallet is enough. An agent account is a separate Hedera address the Domino agent controls inside your limits (25 per trade, 100 per day), so it can follow rules like “sell if the first event drops below 20%” and trade from Claude or ChatGPT. It comes with test tUSDC.
               </p>
             </div>
             <div className="dk-card">

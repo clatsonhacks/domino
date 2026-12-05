@@ -88,10 +88,15 @@
 .dk-header__right { display: flex; justify-content: flex-end; align-items: center; gap: 14px; }
 .dk-net { display: inline-flex; align-items: center; gap: 8px; font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.1em; color: var(--accent); }
 .dk-net::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
-.dk-connect { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 200px; box-shadow: inset 0 0 0 1px var(--hair); font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); background: rgba(10,10,10,0.6); }
+.dk-connect { white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 200px; box-shadow: inset 0 0 0 1px var(--hair); font-family: var(--f-mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); background: rgba(10,10,10,0.6); }
 .dk-connect:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 .dk-connect i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-2nd); }
 .dk-connect.is-on i { background: var(--gain); }
+.dk-connect.is-wallet { background: var(--accent); color: #0a0a0a; box-shadow: none; }
+.dk-connect.is-wallet i { background: #0a0a0a; }
+.dk-connect.is-wallet.is-on { background: rgba(10,10,10,0.6); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
+.dk-connect.is-wallet.is-on i { background: var(--gain); }
+.dk-header__right { gap: 8px; }
 
 /* ------------------------------------------------------------ page head */
 .dk-page { position: relative; padding: 140px 0 100px; }

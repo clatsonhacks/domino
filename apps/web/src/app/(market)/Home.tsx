@@ -12,10 +12,10 @@ import { useMarket, useMarkets, type MarketDetail } from "@/lib/markets";
 const HOW = [
   ["Name the last domino", "Say the one event you care about, in words: “ETH falls 1% tomorrow at 15:00”.", "you"],
   ["Find what pushes it", "The builder searches ten days of Pyth prices for the earlier events that move it, and keeps a link only if history really backs it.", "builder"],
-  ["Lock the chain", "The events, their order and their rules are written to a Hedera topic. Nobody can change them afterwards.", "hedera"],
+  ["Lock the rules", "The events, their order and their rules are written to a Hedera topic. Nobody can change them afterwards.", "hedera"],
   ["Price every link", "Four AI specialists and a critic forecast each link, sealed on Hedera before the deadline. The market opens at their forecast.", "agents"],
-  ["Trade any link", "Buy any event, or an event only if the one before falls. One market maker prices every path through the chain.", "market"],
-  ["Let them fall", "Each event settles from Pyth. When one falls, the paths it rules out drop to zero and every event after it reprices.", "oracle"],
+  ["Trade any link", "Buy any event, or an event only if the one before falls. One market maker prices every path through the market.", "market"],
+  ["Let them fall", "Each event settles from its oracle: Pyth for prices, the multi-source news oracle for events like a signed order. When one falls, the outcomes it rules out drop to zero and the events after it reprice.", "oracle"],
 ];
 
 type Spec = { nodes: { id: string; parent?: string | null; window: { start: string; end: string } }[] } | undefined;
@@ -43,7 +43,7 @@ function LiveChain({ address }: { address: string }) {
       <div className="dk-card__head">
         <span className="dk-card__label">live on hedera · {m.title}</span>
         <Link href={`/markets/${address}`} className="dk-card__meta dk-accent">
-          trade this chain →
+          trade this market →
         </Link>
       </div>
       <ChainGraph nodes={nodes} links={links} />
@@ -78,10 +78,10 @@ export function Home() {
           <div className="dk-hero__script">like dominoes</div>
           <div className="dk-hero__sub">
             <span />
-            <p className="dk-hero__claim">Trade the chain, not just the event.</p>
+            <p className="dk-hero__claim">Trade what follows, not just the event.</p>
             <div className="dk-hero__cta">
               <Link href="/create" className="dk-btn is-ghost">
-                Build a chain
+                Create a market
               </Link>
               <button className="dk-arrow" onClick={() => ask("Which chains are live, and which event is most likely to fall first?")} aria-label="Ask the agent">
                 <IArrow style={{ width: 18, height: 18 }} />
@@ -95,11 +95,11 @@ export function Home() {
       <section className="dk-page" style={{ paddingTop: 90 }}>
         <div className="dk-container">
           <PageHead
-            label="a live chain"
+            label="a live market"
             title="Watch one event"
             accent="push the next."
-            lede="Markets elsewhere ask one question at a time. Here every market is a chain: BTC slips, then ETH follows; the dollar jumps, then gold drops. Each tile is an event, each rail between them is a link with its own price. When an earlier event falls on Hedera, everything after it reprices in seconds."
-            authority={`hedera testnet · ${open.length} chains live · relay running`}
+            lede="Markets elsewhere ask one question at a time. Here one market covers linked events: Trump signs a tariff order, then the dollar slips, then gold rises. Each tile is an event, each rail between them is a link with its own price. When an earlier event settles on Hedera, the market reprices the events after it on the next relay tick."
+            authority={`hedera testnet · ${open.length} markets open · relay running`}
           />
           {featured && <LiveChain address={featured.address} />}
         </div>
@@ -107,13 +107,13 @@ export function Home() {
 
       <section className="dk-page" style={{ paddingTop: 30 }}>
         <div className="dk-container">
-          <PageHead label="every chain" title="Every market" accent="is a chain." />
+          <PageHead label="every market" title="Every market" accent="links its events." />
           <Facts
             items={[
-              ["Chains live", String(open.length)],
-              ["Chains in all", String(markets.length)],
+              ["Markets open", String(open.length)],
+              ["Markets in all", String(markets.length)],
               ["Links priced", String(links)],
-              ["Settles from", "Pyth"],
+              ["Settles from", "Pyth + news"],
             ]}
           />
           <ul className="dk-list">
@@ -123,7 +123,7 @@ export function Home() {
           </ul>
           <div style={{ marginTop: 24, display: "flex", gap: 10 }}>
             <Link href="/markets" className="dk-btn is-ghost">
-              All chains
+              All markets
             </Link>
           </div>
         </div>
@@ -131,7 +131,7 @@ export function Home() {
 
       <section className="dk-page" style={{ paddingTop: 30 }}>
         <div className="dk-container">
-          <PageHead label="how a chain is made" title="Say the last event." accent="Get the whole chain." />
+          <PageHead label="how a market is made" title="Say the last event." accent="Get the whole market." />
           <div className="dk-card">
             <div className="dk-card__head">
               <span className="dk-card__label">from one sentence to a chain that settles itself</span>

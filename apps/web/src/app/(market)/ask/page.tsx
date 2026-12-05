@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Account } from "@/components/dk/Account";
 import { useAgentUI } from "@/components/dk/agentStore";
 import { Composer, Thread } from "@/components/dk/Chat";
+import { ConnectAI } from "@/components/dk/ConnectAI";
 import { Facts, PageHead } from "@/components/dk/Page";
 import { useAgentChat } from "@/components/dk/useAgentChat";
 
@@ -12,7 +13,7 @@ const SUGGEST = [
   "Explain why the open ETH market is priced where it is",
   "If ETH down is under 40%, buy 3 shares of it",
   "Set a take-profit on my position at 60%",
-  "Draft a chain behind gold rising 0.3% on Wednesday at 20:00 UTC",
+  "Draft a market behind gold rising 0.3% on Wednesday at 20:00 UTC",
 ];
 
 const WONT = [
@@ -33,21 +34,24 @@ export default function AskPage() {
           label="ask"
           title="Ask in words."
           accent="It acts on Hedera."
-          lede="The Domino agent reads every market and the AI forecasters’ reasoning, drafts the chain of events behind a question, and trades or launches for you from your own agent account, inside limits you set. The same agent answers in Claude and ChatGPT over MCP."
+          lede="The Domino agent reads every market and the AI forecasters’ reasoning, drafts a market of linked events behind a question, and trades or launches for you from your own agent account, inside limits you set. The same agent answers in Claude and ChatGPT over MCP."
         />
         <Facts
           items={[
-            ["Tools", "14"],
+            ["Tools", "18"],
             ["Acts from", "your account"],
             ["Limits", "25 / 100 tUSDC"],
             ["Every action", "on Hedera"],
           ]}
         />
+        <div style={{ marginBottom: 28 }}>
+          <ConnectAI />
+        </div>
         <div className="dk-grid2">
           <div className="dk-card" style={{ minHeight: 560, display: "flex", flexDirection: "column" }}>
             <div className="dk-card__head">
               <span className="dk-card__label">ask anything</span>
-              <span className="dk-card__meta">markets · trades · new chains</span>
+              <span className="dk-card__meta">markets · trades · new markets</span>
             </div>
             <div style={{ flex: 1, overflowY: "auto", maxHeight: 620, paddingRight: 4 }}>
               <Thread

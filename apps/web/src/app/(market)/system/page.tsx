@@ -11,8 +11,9 @@ type Row = [what: string, id: string, href: string, note: string];
 
 const HEDERA: Row[] = [
   ["Agent registry topic", "0.0.11744097", `${HS}/topic/0.0.11744097`, "6 AI agents registered themselves"],
-  ["FOMC chain topic", "0.0.11744550", `${HS}/topic/0.0.11744550`, "USD/JPY → gold → BTC → ETH, Dec 9"],
-  ["Market factory", "0x29b5…ec12", `${HS}/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12`, "deploys one LMSR market per chain"],
+  ["Tariff news market topic", "0.0.11749682", `${HS}/topic/0.0.11749682`, "Trump tariff order → USD/JPY → gold → BTC, settled by the news oracle"],
+  ["FOMC market topic", "0.0.11744550", `${HS}/topic/0.0.11744550`, "USD/JPY → gold → BTC → ETH, Dec 9"],
+  ["Market factory", "0x29b5…ec12", `${HS}/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12`, "deploys one LMSR market per set of linked events"],
   ["tUSDC", "0xd60e…a7c9", `${HS}/contract/0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9`, "test collateral with a faucet"],
   ["Specialists", "0.0.11744083 – 86", `${HS}/account/0.0.11744083`, "four forecasters, one account each"],
   ["Resolver / grader", "0.0.11744087 / 88", `${HS}/account/0.0.11744087`, "settles events from Pyth, scores agents"],
@@ -27,8 +28,7 @@ const BLOX: Row[] = [
 
 const NOT_YET: [string, string][] = [
   ["Agent payouts on Hedera", "The treasury runs on Base Sepolia because Bloxchain is deployed there; payouts to agents settle there."],
-  ["Judgment events", "Events that need a human reading (\"Fed cuts\") are designed but not resolved; only Pyth-priced events go live."],
-  ["Wallet signing in the browser", "Trades go through your agent account and its limits. Signing with your own wallet is prepared (prepare_buy) but not wired to a wallet yet."],
+  ["News events beyond the register", "The news oracle reads twelve registered feeds. An event only covered elsewhere stays unsettled and goes to a person."],
   ["Readable feeds", "HBAR, rates and DXY are not readable with the current Pyth key, so markets use crypto, metals and FX."],
 ];
 
@@ -74,8 +74,8 @@ export default function SystemPage() {
           items={[
             ["Markets on Hedera", markets.data ? String(hedera.length) : "—"],
             ["AI agents", "6"],
-            ["Oracle", "Pyth"],
-            ["Tests passing", "231"],
+            ["Oracles", "Pyth + news"],
+            ["Tests passing", "298"],
           ]}
         />
 

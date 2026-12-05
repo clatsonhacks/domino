@@ -6,6 +6,7 @@ import { Domino, type PayoutRelay } from "./domino.js";
 import { HederaWriter, MirrorReader } from "./io.js";
 import { createMarketOps, type MarketOps } from "./marketops.js";
 import { createAgentRuntime, type AgentRuntime } from "./agent/runtime.js";
+import { createNewsOracle, type NewsOracle } from "./newsoracle.js";
 import { DataStore } from "./store.js";
 import type { TreasuryStatusResponse } from "./treasury-contract.js";
 
@@ -15,6 +16,8 @@ export interface Runtime {
   domino: Domino;
   writer: HederaWriter;
   pyth: PriceSource;
+  /** The multi-source news oracle (feeds, captures, readers, settlement records). */
+  news: NewsOracle;
   /** Present when MARKET_RESOLVER_KEY is set and the markets are deployed: reports HCS resolutions to market contracts. */
   markets?: MarketOps;
   /** The Domino agent: accounts with limits, tools, rules. Present when markets are. */
@@ -69,6 +72,7 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
     opts.model === null
       ? undefined
       : (opts.model ?? (llm === "groq" ? new GroqForecastModel({ apiKey: e.GROQ_API_KEY, model: e.GROQ_MODEL }) : new ClaudeForecastModel()));
+  const news = createNewsOracle(config.env.DOMINO_DATA_DIR, e.GROQ_API_KEY);
   const domino = new Domino({
     config,
     store,
@@ -83,6 +87,7 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
     reader,
     pyth,
     priceDelaySec,
+    news,
     kalshi,
     bls,
     model,
@@ -96,5 +101,5 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
   } catch (e) {
     log(`markets disabled: ${(e as Error).message}`);
   }
-  return { config, store, domino, writer, pyth, treasury, markets, agent };
+  return { config, store, domino, writer, pyth, news, treasury, markets, agent };
 }

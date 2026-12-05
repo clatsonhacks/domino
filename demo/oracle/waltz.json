@@ -1,0 +1,12 @@
+{
+  "question": "Does President Trump name Mike Waltz as White House press secretary between Dec 4 and Dec 6, 2026 (UTC)?",
+  "yesIf": "Trump names, picks or appoints Mike Waltz as White House press secretary.",
+  "mustMention": ["Waltz"],
+  "topics": ["Waltz"],
+  "primary": ["whitehouse"],
+  "minIndependent": 2,
+  "noByAbsence": true,
+  "correctionWindowMin": 60,
+  "window": { "start": "2026-12-04T00:00:00Z", "end": "2026-12-06T00:00:00Z" },
+  "giveUpAt": "2026-12-07T00:00:00Z"
+}

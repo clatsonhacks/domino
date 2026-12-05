@@ -44,6 +44,7 @@ The full concept is in [idea.md](../idea.md) and the dashboard design in [design
 | Kalshi | Done. Implied probability, with snapshots at window boundaries. |
 | BLS CPI | Done. Year-on-year from index levels with exact rounding; throttled replies are detected. |
 | Price-node resolver | Done. Stale or low-confidence prints make the node invalid, never a guess. |
+| News oracle (`src/news`) | Done and **tested live**. Polls 12 registered RSS feeds (White House, USTR, Fed as primary; BBC, NPR, Guardian, CNBC, NBC, Al Jazeera, Politico, Fox, CBS as news) every 10 min. Two readers from different model families (gpt-oss, qwen) return exact quotes; code checks each quote is verbatim, unhedged, in the window and on the subject. The primary source decides alone after a 60-min correction window, otherwise ≥2 independent publishers (same owner, shared wire text or citations count once); both readers must agree. NO only by absence with gap-free polling. Every settlement is a sha256-hashed record that replays without a model. Live: the John Wayne renaming order (YES, 4 independent) and the Waltz press-secretary pick (YES), with the tariff question correctly NOT_YET. |
 
 ### 2.3 Agents (`packages/agents`)
 
@@ -104,7 +105,7 @@ A validator agent reviewed the whole protocol. Everything critical and high is f
 - lost chunked reveals;
 - early reveals;
 - blocked scheduling;
-- unresolvable judgment nodes.
+- judgment nodes without a news policy (refused; with one, the news oracle settles them).
 
 ### 2.9 Live on Hedera testnet
 
@@ -113,6 +114,7 @@ A validator agent reviewed the whole protocol. Everything critical and high is f
 | Operator | `0.0.10452591` |
 | Agent registry topic | [`0.0.11744097`](https://hashscan.io/testnet/topic/0.0.11744097): 6 self-registrations confirmed |
 | FOMC chain topic (Dec 9, 2026): USD/JPY → gold → BTC → ETH | [`0.0.11744550`](https://hashscan.io/testnet/topic/0.0.11744550): spec registered, ledger rebuilds from the mirror node |
+| Tariff news market (Dec 5–9): Trump signs a tariff order → USD/JPY → gold → BTC | [`0.0.11749682`](https://hashscan.io/testnet/topic/0.0.11749682): root settled by the news oracle, the rest by Pyth |
 | Retired FOMC chain (US 2Y → DXY → BTC → HBAR) | [`0.0.11744112`](https://hashscan.io/testnet/topic/0.0.11744112): uses feeds the Pyth key cannot read, so it is not run (HCS records cannot be deleted) |
 | Specialists | `0.0.11744083` – `0.0.11744086` |
 | Resolver / grader | `0.0.11744087` / `0.0.11744088` |
@@ -120,7 +122,7 @@ A validator agent reviewed the whole protocol. Everything critical and high is f
 | Base Sepolia wallets | Generated: owner, settler, approver, recovery, and 4 agent payees (`.env`, `.domino/wallets.json`); funded on Base Sepolia (owner bridged from Ethereum Sepolia) |
 | Treasury (Base Sepolia) | **Deployed.** Governed Account `0xd878…13A5`, PayoutVault `0x1BBc…eDb9`, roles and guard configured, 4 payees registered; on-chain rejections recorded (`BeforeReleaseTime`, `NoPermission`); requests #7 (allowed), #8 and #9 (vault rejections) queued behind the 24-hour timelock; vault funded with 20 USDC. See `docs/treasury.md`. |
 
-**Tests:** core 25, oracle 13, hedera 11, agents 8, services 7, trader 94, treasury 31, web 30, Foundry 12. **231 in total, all passing.**
+**Tests:** core 25, oracle 30, hedera 11, agents 17, markets 6, services 23, trader 94, treasury 31, web 30, Foundry 31. **298 in total, all passing.**
 
 ---
 
@@ -158,7 +160,7 @@ The Pyth Terminal page showed the free plan cannot generate API keys; the key no
 | API: SSE events for resolutions and treasury events | Small |
 | Dashboard: stack the chain vertically on mobile; virtualise the HCS timeline | Medium |
 | Forecast feed: post the consensus to HCS at the deadline and update it per resolved link, plus a reader library and a demo consumer | Medium |
-| Multi-resolver voting for judgment nodes | Medium |
+| News oracle: more registered sources (wires, regulators) and a human review queue for CONFLICT records | Medium |
 | Vault grade id keyed by topic number and agent instead of a free-form string | Small |
 
 ### 4.4 Hackathon submission

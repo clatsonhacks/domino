@@ -8,7 +8,7 @@ import { Composer, Thread } from "./Chat";
 import { IStar, IX } from "./Icons";
 import { useAgentChat } from "./useAgentChat";
 
-const SUGGEST = ["What markets are open, and what do the agents expect?", "How is my account doing?", "Draft a chain behind ETH falling 1% tomorrow at 15:00 UTC"];
+const SUGGEST = ["What markets are open, and what do the agents expect?", "How is my account doing?", "Draft a market behind ETH falling 1% tomorrow at 15:00 UTC"];
 
 /** The agent, on every page: same tools as MCP, acting only from the user's agent account. */
 export function AgentPanel() {

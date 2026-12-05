@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useAccount, useAgentKey } from "@/lib/markets";
+import { shortAddr, useAgentKey } from "@/lib/markets";
+import { connectWallet, useWallet, useWalletInfo, watchWallet } from "@/lib/wallet";
 import { useAgentUI } from "./agentStore";
 import { SideToggle } from "./ChainSidebar";
-import { IAsk, ICompass, IHome, ILayers, IPlus, ISliders, IStar } from "./Icons";
+import { IAsk, IHome, ILayers, IPlus, ISliders, IStar } from "./Icons";
 
 const LEFT = [
   { href: "/", label: "Home", icon: IHome },
-  { href: "/markets", label: "Chains", icon: ICompass },
   { href: "/ask", label: "Ask", icon: IAsk },
+  { href: "/oracle", label: "Oracle", icon: IStar },
 ];
 const RIGHT = [
   { href: "/create", label: "Create", icon: IPlus },
@@ -28,15 +29,34 @@ function NavLink({ href, label, icon: Icon, on }: { href: string; label: string;
   );
 }
 
-function Connect() {
+function Agent() {
   const key = useAgentKey((s) => s.key);
-  const { data } = useAccount();
   const setOpen = useAgentUI((s) => s.setOpen);
   return (
-    <button className={`dk-connect${key ? " is-on" : ""}`} onClick={() => setOpen(true)} title={key ? "Your agent account on Hedera testnet" : "Connect or create an agent account"}>
+    <button className={`dk-connect${key ? " is-on" : ""}`} onClick={() => setOpen(true)} title="The Domino agent: ask, draft markets, or let it trade inside your limits">
       <i />
-      {key ? (data ? `${Number(data.tUSDC).toFixed(2)} tUSDC` : "Agent") : "Connect"}
+      Agent
     </button>
+  );
+}
+
+/** MetaMask (any injected wallet) on Hedera testnet: the default way to trade. */
+function Wallet() {
+  const address = useWallet((s) => s.address);
+  const { data } = useWalletInfo();
+  useEffect(() => watchWallet(), []);
+  if (!address)
+    return (
+      <button className="dk-connect is-wallet" onClick={() => void connectWallet()} title="Connect MetaMask on Hedera testnet">
+        <i />
+        Connect wallet
+      </button>
+    );
+  return (
+    <Link href="/portfolio" className="dk-connect is-on is-wallet" title={`${address} on Hedera testnet`}>
+      <i />
+      {data ? `${Number(data.tUSDC).toFixed(2)} tUSDC` : shortAddr(address)}
+    </Link>
   );
 }
 
@@ -83,7 +103,8 @@ export default function Header() {
         </nav>
         <div className="dk-header__right">
           <span className="dk-net">TESTNET</span>
-          <Connect />
+          <Agent />
+          <Wallet />
         </div>
       </div>
     </header>

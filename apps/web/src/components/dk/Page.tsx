@@ -74,7 +74,8 @@ export function Footer() {
         <span>Domino · prediction markets on linked events · Hedera testnet</span>
         <span style={{ display: "flex", gap: 18 }}>
           <Link href="/system">System</Link>
-          <Link href="/chains">Chains on Hedera</Link>
+          <Link href="/oracle">News oracle</Link>
+          <Link href="/chains">Markets on Hedera</Link>
           <Link href="/agents">Forecasters</Link>
           <Link href="/treasury">Treasury</Link>
         </span>

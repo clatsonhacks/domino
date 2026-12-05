@@ -7,7 +7,20 @@ import {
   type ChainSpec,
   type Resolution,
 } from "@domino/core";
-import { parseBlsSeries, resolvePriceNode, type BlsClient, type KalshiClient, type PriceSource } from "@domino/oracle";
+import {
+  parseBlsSeries,
+  resolvePriceNode,
+  settle,
+  type BlsClient,
+  type KalshiClient,
+  type NewsQuestion,
+  type OracleStore,
+  type PriceSource,
+  type ReaderModel,
+  type Register,
+  type SettlementRecord,
+} from "@domino/oracle";
+import { resolveJudgment } from "@domino/core";
 import type { ResolutionMessage } from "@domino/hedera";
 import type { DataStore } from "./store.js";
 
@@ -18,6 +31,39 @@ export interface ResolverDeps {
   kalshi: KalshiClient;
   bls: BlsClient;
   store: DataStore;
+  /** The multi-source news oracle, for judgment events with a news policy. */
+  news?: NewsOracleDeps;
+}
+
+export interface NewsOracleDeps {
+  register: Register;
+  store: OracleStore;
+  readers: ReaderModel[];
+  /** Keeps every settlement record (decided or not) so anyone can audit and replay it. */
+  saveRecord(chainId: string, nodeId: string, rec: SettlementRecord): Promise<void>;
+}
+
+/** Minimum seconds between two settlement attempts on the same news event (model calls cost). */
+export const NEWS_RETRY_SEC = 15 * 60;
+const lastNewsAttempt = new Map<string, number>();
+
+/** The registered question of a judgment node, in the oracle's terms. */
+export function newsQuestion(node: ChainNode): NewsQuestion | null {
+  const src = node.source;
+  if (src.kind !== "judgment" || !src.news) return null;
+  const p = src.news;
+  return {
+    question: src.question,
+    yesIf: p.yesIf,
+    mustMention: p.mustMention,
+    topics: p.topics,
+    primary: p.primary,
+    minIndependent: p.minIndependent,
+    noByAbsence: p.noByAbsence,
+    correctionWindowMin: p.correctionWindowMin,
+    window: node.window,
+    giveUpAt: new Date(Date.parse(node.window.end) + p.giveUpHours * 3600_000).toISOString(),
+  };
 }
 
 /** Seconds after a window ends before a price node is resolved (lets prints land). */
@@ -128,7 +174,37 @@ export async function dueResolutions(
         }
       }
     } else {
-      // Judgment nodes settle only through independent review; flag once when due.
+      const q = newsQuestion(node);
+      if (q && deps.news) {
+        // News events: settled by the oracle as soon as enough sources report it (even inside the window).
+        if (nowSec < start) continue;
+        const key = `${spec.id}:${node.id}`;
+        if (nowSec - (lastNewsAttempt.get(key) ?? 0) < NEWS_RETRY_SEC) continue;
+        lastNewsAttempt.set(key, nowSec);
+        const n = deps.news;
+        const rec = await settle({ question: q, register: n.register, captures: await n.store.captures(), polls: await n.store.polls(), readers: n.readers, now: new Date(nowSec * 1000) });
+        await n.saveRecord(spec.id, node.id, rec);
+        const r = rec.result;
+        const evidence = [
+          { source: "oracle:settlement-record", publishTime: nowSec, updateHash: rec.recordHash, price: 0 },
+          ...(r.kind === "ANSWER" ? r.basis : []).map((b) => {
+            const c = rec.captures.find((x) => x.id === b.captureId)!;
+            return { source: `news:${b.sourceId}:tier${b.tier}`, publishTime: Math.round(Date.parse(c.publishedAt) / 1000), updateHash: b.captureId, price: b.group };
+          }),
+        ];
+        if (r.kind === "ANSWER") {
+          // each reader is one resolver vote; resolveJudgment checks there are enough and that they agree
+          const votes = rec.readings.length ? rec.readings.map(() => r.value === "YES") : [r.value === "YES", r.value === "YES"];
+          const res = resolveJudgment(src, votes);
+          out.push(message(spec, node, res.status === "resolved" ? { ...res, detail: `${r.value} via ${r.via.toLowerCase()}: ${r.notes.join("; ")}` } : res, evidence));
+        } else if (r.kind === "CONFLICT") {
+          out.push(message(spec, node, { status: "needs_review", reason: `${r.reason}: ${r.detail}` }, evidence));
+        } else if (r.kind === "CANNOT_BE_KNOWN") {
+          out.push(message(spec, node, { status: "invalid", reason: `cannot be known: ${r.detail}` }, evidence));
+        }
+        continue;
+      }
+      // Judgment nodes without a news policy settle only through independent review; flag once when due.
       if (nowSec < end) continue;
       out.push(message(spec, node, { status: "needs_review", reason: "awaiting independent resolvers" }, []));
     }

@@ -48,12 +48,37 @@ export const ReleaseValueSource = z.object({
   value: z.number(),
 });
 
-/** A judgment call. Settles only through the held (review-before-settle) path. */
+/**
+ * How a news event is settled by the multi-source oracle: which sources count, how many
+ * independent publishers are needed, and what counts as YES. Fixed at registration.
+ */
+export const NewsPolicy = z.object({
+  /** What counts as YES, in words. */
+  yesIf: z.string().min(10),
+  /** A quotation must name at least one of these. */
+  mustMention: z.array(z.string().min(2)).min(1).max(12),
+  /** Captured items must mention one of these to be read. */
+  topics: z.array(z.string().min(2)).min(1).max(12),
+  /** Registered tier-1 sources whose own word decides alone. */
+  primary: z.array(z.string()).max(6).default([]),
+  /** Independent news publishers needed without a primary source. */
+  minIndependent: z.number().int().min(2).max(6).default(2),
+  /** After the window, no report by any watched source counts as NO. */
+  noByAbsence: z.boolean().default(true),
+  /** Minutes a primary page must stand unchanged before it decides. */
+  correctionWindowMin: z.number().int().min(0).max(1440).default(60),
+  /** Hours after the window to keep trying before the event cannot be known (market voided). */
+  giveUpHours: z.number().min(1).max(168).default(24),
+});
+
+/** A judgment call. Settles by independent resolvers: the news oracle's readers when a policy is given, else the held review path. */
 export const JudgmentSource = z.object({
   kind: z.literal("judgment"),
   question: z.string(),
   /** Number of independent resolvers that must agree. */
   resolversRequired: z.number().int().min(2).default(2),
+  /** Settle from registered news and official sources (see the oracle package). */
+  news: NewsPolicy.optional(),
 });
 
 export const NodeSource = z.discriminatedUnion("kind", [
@@ -134,6 +159,7 @@ export const ChainSpec = z
   });
 
 export type NodeSource = z.infer<typeof NodeSource>;
+export type NewsPolicy = z.infer<typeof NewsPolicy>;
 export type ChainNode = z.infer<typeof ChainNode>;
 export type ChainSpec = z.infer<typeof ChainSpec>;
 

@@ -1,0 +1,12 @@
+{
+  "question": "Does President Trump sign an order renaming California landmarks after John Wayne between Dec 4 and Dec 6, 2026 (UTC)?",
+  "yesIf": "The President signs an executive order or proclamation that renames a California forest, peak or other geographic feature after John Wayne.",
+  "mustMention": ["John Wayne"],
+  "topics": ["John Wayne"],
+  "primary": ["whitehouse"],
+  "minIndependent": 2,
+  "noByAbsence": true,
+  "correctionWindowMin": 60,
+  "window": { "start": "2026-12-04T00:00:00Z", "end": "2026-12-06T00:00:00Z" },
+  "giveUpAt": "2026-12-07T00:00:00Z"
+}

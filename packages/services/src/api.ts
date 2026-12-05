@@ -18,6 +18,8 @@ export interface ApiDeps {
   markets?: import("./marketops.js").MarketOps;
   /** Bearer token required for POST /api/markets/launch (the only write). Launch is disabled without it. */
   writeToken?: string;
+  /** The multi-source news oracle: sources, settlement records. */
+  news?: import("./newsoracle.js").NewsOracle;
   /** Optional treasury status provider (Bloxchain Account + PayoutVault). */
   treasury?: () => Promise<unknown>;
   log?: (msg: string) => void;
@@ -109,6 +111,16 @@ export function createApi(deps: ApiDeps) {
     ],
     [/^\/api\/treasury$/, async () => (deps.treasury ? deps.treasury() : { configured: false })],
     [/^\/api\/markets$/, async () => (deps.markets ? deps.markets.list() : [])],
+    [/^\/api\/oracle\/sources$/, async () => (deps.news ? deps.news.health() : [])],
+    [/^\/api\/oracle\/records$/, async () => (deps.news ? deps.news.records() : [])],
+    [
+      /^\/api\/oracle\/records\/([0-9a-f]{16,64})$/,
+      async (m) => {
+        const r = deps.news ? await deps.news.record(m[1]!) : null;
+        if (!r) throw Object.assign(new Error("no such settlement record"), { status: 404 });
+        return r;
+      },
+    ],
     [
       /^\/api\/markets\/(0x[0-9a-fA-F]{40})$/,
       async (m) => {

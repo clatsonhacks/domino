@@ -41,12 +41,12 @@ function ChainSidebar() {
     ["voided", all.filter((m) => m.view.status === "Cancelled" && hit(m))],
   ];
   return (
-    <aside className="dk-side" aria-label="Chains">
+    <aside className="dk-side" aria-label="Markets">
       <div className="dk-side__head">
         <span className="dk-side__title">
-          Chains<small>{all.length}</small>
+          Markets<small>{all.length}</small>
         </span>
-        <button className="dk-side__x" onClick={() => setOpen(false)} aria-label="Close chains">
+        <button className="dk-side__x" onClick={() => setOpen(false)} aria-label="Close markets">
           <IX />
         </button>
       </div>
@@ -67,7 +67,7 @@ function ChainSidebar() {
       </div>
       <div className="dk-side__foot">
         <Link href="/create" className="dk-btn">
-          New chain
+          New market
         </Link>
         <button className="dk-btn is-ghost" onClick={() => ask("Which chain is most likely to fall next, and why?")}>
           Ask
@@ -102,13 +102,13 @@ export function SideToggle() {
     return (
       <Link href="/markets" className="dk-sidetoggle">
         <ChainIcon />
-        Chains
+        Markets
       </Link>
     );
   return (
-    <button className={`dk-sidetoggle${open ? " is-on" : ""}`} onClick={toggle} aria-pressed={open} aria-label={open ? "Hide chains" : "Show chains"}>
+    <button className={`dk-sidetoggle${open ? " is-on" : ""}`} onClick={toggle} aria-pressed={open} aria-label={open ? "Hide markets" : "Show markets"}>
       <ChainIcon />
-      Chains
+      Markets
     </button>
   );
 }

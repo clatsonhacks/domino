@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { describeRule } from "@domino/agents";
 import type { ActionMessage } from "@domino/hedera";
 import { eventMask, erc20Abi, marketAbi, type MarketView, type MarketsNetwork } from "@domino/markets";
 import { encodeFunctionData, type Address, type Hex } from "viem";
@@ -143,15 +144,17 @@ export const TOOLS: Tool[] = [
   {
     name: "get_market",
     description:
-      "One market in detail: each event's probability and outcome, the probability of every path through the chain, the liquidity, fee and the market maker's worst-case loss.",
+      "One market in detail: each event's probability, outcome and exact settlement rule (Pyth price move, or the multi-source news oracle for news events), the probability of every path, the liquidity, fee and the market maker's worst-case loss.",
     input: z.object({ market: address }),
     write: false,
     async run(ctx, i: { market: string }) {
       const m = await findMarket(ctx, i.market);
       const v = m.view;
       const nodes = m.chain!.nodes;
+      const spec = (await ctx.store.chain(m.chain!.chainId))?.spec;
       return {
         ...summarize(m),
+        rules: spec ? spec.nodes.map((n) => ({ event: n.id, window: n.window, settles: describeRule(n) })) : undefined,
         liquidity_b: fmt(v.b),
         feePercent: v.feeBps / 100,
         makerWorstCaseLoss: fmt(v.lossBound),
@@ -249,21 +252,7 @@ export const TOOLS: Tool[] = [
     async run(ctx) {
       const user = needUser(ctx);
       const r = ctx.reader("hedera-testnet");
-      const positions = [];
-      for (const m of (await ctx.ops.list()).filter((x) => x.network === "hedera-testnet" && x.chain)) {
-        const ps = await r.positions(m.address, user.address, m.chain!.nodes.length);
-        if (ps.length === 0) continue;
-        positions.push({
-          market: m.address,
-          title: m.chain!.title,
-          status: m.view.status,
-          holdings: ps.map((p) => ({
-            path: m.chain!.nodes.map((n, k) => `${n.id}=${(p.state >> k) & 1 ? "yes" : "no"}`).join(", "),
-            shares: fmt(p.shares),
-            value: fmt((p.shares * (m.view.statePrices[p.state] ?? 0n)) / 10n ** 18n),
-          })),
-        });
-      }
+      const positions = await positionsOf(ctx, user.address as Address);
       return {
         address: user.address,
         network: user.network,
@@ -423,7 +412,75 @@ export const TOOLS: Tool[] = [
       };
     },
   },
+  {
+    name: "prepare_sell",
+    description: "For people who sign with their own wallet: the transaction to sell shares of an event they hold, unsigned. Nothing is sent.",
+    input: z.object({ market: address, event: eventInput, shares: z.number().positive(), slippagePercent: z.number().min(0).max(20).default(1) }),
+    write: false,
+    async run(ctx, i: { market: string; event: Record<string, boolean>; shares: number; slippagePercent: number }) {
+      const m = await findMarket(ctx, i.market);
+      const mask = maskOf(m, i.event);
+      const q = await ctx.reader(m.network).quoteSell(m.address, mask, units(i.shares));
+      const min = q.net - (q.net * BigInt(Math.round(i.slippagePercent * 100))) / 10_000n - 1n;
+      return {
+        network: m.network,
+        quote: fmt(q.net),
+        transactions: [{ to: m.address, data: encodeFunctionData({ abi: marketAbi, functionName: "sell", args: [mask, units(i.shares), min > 0n ? min : 0n] }), what: `sell ${i.shares} shares` }],
+      };
+    },
+  },
+  {
+    name: "prepare_redeem",
+    description: "For people who sign with their own wallet: the transaction that collects winnings from a settled market (or the refund from a cancelled one), unsigned.",
+    input: z.object({ market: address }),
+    write: false,
+    async run(ctx, i: { market: string }) {
+      const m = await findMarket(ctx, i.market);
+      const fn = m.view.status === "Cancelled" ? "refund" : "redeem";
+      return { network: m.network, transactions: [{ to: m.address, data: encodeFunctionData({ abi: marketAbi, functionName: fn, args: [] }), what: fn }] };
+    },
+  },
+  {
+    name: "prepare_test_tokens",
+    description: "For people who sign with their own wallet: the transaction that claims 1,000 tUSDC (test money) from the faucet, once a day.",
+    input: z.object({}),
+    write: false,
+    async run(ctx) {
+      return { network: "hedera-testnet", transactions: [{ to: ctx.collateral("hedera-testnet"), data: encodeFunctionData({ abi: erc20Abi, functionName: "faucet", args: [] }), what: "claim 1,000 tUSDC" }] };
+    },
+  },
+  {
+    name: "wallet",
+    description: "Any wallet address's tUSDC balance and its positions in every Hedera market (read-only).",
+    input: z.object({ address }),
+    write: false,
+    async run(ctx, i: { address: string }) {
+      const who = i.address as Address;
+      return { address: who, network: "hedera-testnet", tUSDC: fmt(await ctx.reader("hedera-testnet").balance(who)), positions: await positionsOf(ctx, who) };
+    },
+  },
 ];
+
+/** Every Hedera market position an address holds, valued at current prices. */
+async function positionsOf(ctx: ToolContext, who: Address) {
+  const r = ctx.reader("hedera-testnet");
+  const positions = [];
+  for (const m of (await ctx.ops.list()).filter((x) => x.network === "hedera-testnet" && x.chain)) {
+    const ps = await r.positions(m.address, who, m.chain!.nodes.length);
+    if (ps.length === 0) continue;
+    positions.push({
+      market: m.address,
+      title: m.chain!.title,
+      status: m.view.status,
+      holdings: ps.map((p) => ({
+        path: m.chain!.nodes.map((n, k) => `${n.id}=${(p.state >> k) & 1 ? "yes" : "no"}`).join(", "),
+        shares: fmt(p.shares),
+        value: fmt((p.shares * (m.view.statePrices[p.state] ?? 0n)) / 10n ** 18n),
+      })),
+    });
+  }
+  return positions;
+}
 
 export function toolByName(name: string): Tool | undefined {
   return TOOLS.find((t) => t.name === name);

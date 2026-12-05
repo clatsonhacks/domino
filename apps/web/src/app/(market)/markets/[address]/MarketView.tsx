@@ -10,6 +10,7 @@ import { ChainGraph } from "@/components/dk/ChainGraph";
 import { apiGet } from "@/lib/api";
 import { linkFromPaths, type ChainLink, type ChainNode } from "@/lib/chain";
 import { callAgentTool, useAgentKey, useMarket, type MarketDetail, type MarketEvent } from "@/lib/markets";
+import { connectWallet, signPrepared, txUrl, useWallet } from "@/lib/wallet";
 
 type Side = "yes" | "no";
 type Cond = "any" | "yes" | "no";
@@ -18,7 +19,14 @@ interface SpecNode {
   id: string;
   label: string;
   parent?: string | null;
-  source: { kind: string; symbol?: string; direction?: string; threshold?: { unit: string; value: number } };
+  source: {
+    kind: string;
+    symbol?: string;
+    direction?: string;
+    threshold?: { unit: string; value: number };
+    question?: string;
+    news?: { yesIf: string; primary: string[]; minIndependent: number; noByAbsence: boolean; correctionWindowMin: number };
+  };
   window: { start: string; end: string };
 }
 type Spec = { topicId: string; commitDeadline: string; nodes: SpecNode[] } | null;
@@ -42,13 +50,13 @@ function ChainCard({ m, spec, sel, onPick }: { m: MarketDetail; spec: Spec; sel:
   return (
     <div className="dk-card" style={{ marginBottom: 22 }}>
       <div className="dk-card__head">
-        <span className="dk-card__label">the chain</span>
+        <span className="dk-card__label">linked events</span>
         <span className="dk-card__meta">tap an event to trade it · links priced live by the market</span>
       </div>
       <ChainGraph nodes={nodes} links={links} selected={sel} onPick={onPick} />
       <p className="dk-card__foot">
         Each rail is a link: the chance of the next event if the one before happens, and if it does not. When an event falls on Hedera its tile tips over, the rail it
-        rules out greys out, and everything after it reprices.
+        rules out greys out, and the events after it reprice.
       </p>
     </div>
   );
@@ -137,7 +145,7 @@ function Forecasters({ x, events }: { x: MarketDetail["explanation"]; events: Ma
 }
 
 function Rules({ spec }: { spec: Spec }) {
-  if (!spec) return <p className="dk-card__body">The rules for this chain are not on this operator.</p>;
+  if (!spec) return <p className="dk-card__body">The rules for this market are not on this operator.</p>;
   return (
     <>
       {spec.nodes.map((n, i) => (
@@ -152,24 +160,36 @@ function Rules({ spec }: { spec: Spec }) {
             <div className="dk-kv">
               <dt>Yes if</dt>
               <dd>
-                {n.source.kind === "pyth_move" ? `${n.source.symbol} ${n.source.direction} ≥ ${n.source.threshold?.value}${n.source.threshold?.unit === "pct" ? "%" : ""}` : n.source.kind}
+                {n.source.kind === "pyth_move" ? `${n.source.symbol} ${n.source.direction} ≥ ${n.source.threshold?.value}${n.source.threshold?.unit === "pct" ? "%" : ""}` : (n.source.news?.yesIf ?? n.source.question ?? n.source.kind)}
               </dd>
             </div>
             <div className="dk-kv">
               <dt>Window (UTC)</dt>
               <dd>
-                {utc(n.window.start)} → {utc(n.window.end).slice(6)}
+                {utc(n.window.start)} → {utc(n.window.end).slice(0, 5) === utc(n.window.start).slice(0, 5) ? utc(n.window.end).slice(6) : utc(n.window.end)}
               </dd>
             </div>
             <div className="dk-kv">
               <dt>Read from</dt>
-              <dd>pyth signed prices, start and end</dd>
+              <dd>
+                {n.source.kind === "pyth_move" ? (
+                  "pyth signed prices, start and end"
+                ) : n.source.news ? (
+                  <Link href="/oracle" className="dk-link">
+                    news oracle: {n.source.news.primary.length ? `${n.source.news.primary.join(", ")} alone after ${n.source.news.correctionWindowMin} min, or ` : ""}
+                    {n.source.news.minIndependent} independent publishers; two models must agree on exact quotes
+                    {n.source.news.noByAbsence ? "; NO if nobody reports it by the deadline" : ""}
+                  </Link>
+                ) : (
+                  n.source.kind
+                )}
+              </dd>
             </div>
           </dl>
         </div>
       ))}
       <div className="dk-card__foot">
-        A stale or missing print voids the market and everyone is refunded. Rules locked on Hedera,{" "}
+        A stale or missing price print voids the market and everyone is refunded; a news event the oracle cannot settle goes to a person, never a guess. Rules locked on Hedera,{" "}
         <a className="dk-accent" href={`https://hashscan.io/testnet/topic/${spec.topicId}`} target="_blank" rel="noreferrer">
           topic {spec.topicId} ↗
         </a>
@@ -250,7 +270,23 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
     };
   }, [m.market, event, shares, open, key]);
 
+  const wallet = useWallet((s) => s.address);
+  const [link, setLink] = useState<string | null>(null);
   const buy = async () => {
+    setLink(null);
+    if (wallet) {
+      // your own wallet signs: approve tUSDC, then buy
+      try {
+        setState({ busy: true, msg: "confirm in your wallet…" });
+        const hashes = await signPrepared("prepare_buy", { market: m.market, event, shares }, (what) => setState({ busy: true, msg: `confirm in your wallet: ${what}` }));
+        setState({ msg: `bought ${shares} shares from your wallet` });
+        setLink(txUrl(hashes[hashes.length - 1]!));
+        onTraded();
+      } catch (e) {
+        setState({ err: (e as Error).message.split(/\r?\n/)[0] });
+      }
+      return;
+    }
     setState({ busy: true });
     const r = await callAgentTool<{ done: string }>("buy", { market: m.market, event, shares }, key);
     if (!r.ok) return setState({ err: r.error });
@@ -264,7 +300,7 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
       <div className="dk-ticket__body">
         <div className="dk-card__head" style={{ marginBottom: 16 }}>
           <span className="dk-card__label">buy</span>
-          <span className="dk-card__meta">agent account · hedera</span>
+          <span className="dk-card__meta">{wallet ? "your wallet · hedera" : key ? "agent account · hedera" : "hedera testnet"}</span>
         </div>
         <div className="dk-ticket__sides">
           <button className={`dk-ticket__side${side === "yes" ? " is-on" : ""}`} onClick={() => setSide("yes")} disabled={!open}>
@@ -322,23 +358,46 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
           </div>
         </dl>
         {state.err && <p className="dk-warn">{state.err}</p>}
-        {state.msg && <p className="dk-ok">{state.msg}</p>}
+        {state.msg && (
+          <p className="dk-ok">
+            {state.msg}
+            {link && (
+              <>
+                {" · "}
+                <a className="dk-link" href={link} target="_blank" rel="noreferrer">
+                  hashscan ↗
+                </a>
+              </>
+            )}
+          </p>
+        )}
       </div>
       <div className="dk-ticket__foot">
         {!open ? (
           <button className="dk-btn is-block" disabled>
             {ev.resolved ? `This event ${ev.resolved}` : `Market ${m.status.toLowerCase()}`}
           </button>
-        ) : key ? (
+        ) : wallet || key ? (
           <button className="dk-btn is-block" onClick={buy} disabled={state.busy || !quote}>
-            {state.busy ? "Buying on Hedera…" : `Buy ${side === "yes" ? "yes" : "no"}`}
+            {state.busy ? (wallet ? "Waiting for your wallet…" : "Buying on Hedera…") : `Buy ${side === "yes" ? "yes" : "no"}`}
           </button>
         ) : (
-          <button className="dk-btn is-block" onClick={() => setOpen(true)}>
-            Connect an agent account
-          </button>
+          <>
+            <button className="dk-btn is-block" onClick={() => void connectWallet()}>
+              Connect MetaMask
+            </button>
+            <button className="dk-btn is-ghost is-block" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>
+              or let the agent trade for you
+            </button>
+          </>
         )}
-        <p className="dk-note">Runs from your agent account inside its limits; logged on the chain’s Hedera topic.</p>
+        <p className="dk-note">
+          {wallet
+            ? "Your wallet signs two transactions on Hedera testnet: approve tUSDC, then buy. Domino never holds your keys."
+            : key
+              ? "Runs from your agent account inside its limits; logged on the market’s Hedera topic."
+              : "Trade from MetaMask on Hedera testnet, or hand it to the agent with limits you set."}
+        </p>
       </div>
     </aside>
   );
@@ -377,11 +436,11 @@ export default function MarketView({ address }: { address: string }) {
     <section className="dk-page">
       <div className="dk-container">
         <PageHead
-          label="chain"
-          title={m.events[m.events.length - 1]!.label}
+          label="market"
+          title={m.title}
           lede={
             <>
-              {m.title}. One market maker prices every path below; when an event resolves on Hedera the paths it rules out drop to zero and the rest reprice.
+              {m.events.length} linked events, last one: {m.events[m.events.length - 1]!.label}. One market maker prices every path below; when an event resolves on Hedera the paths it rules out drop to zero and the rest reprice.
             </>
           }
           authority={
@@ -395,9 +454,9 @@ export default function MarketView({ address }: { address: string }) {
         />
         <div className="dk-pills" style={{ margin: "-6px 0 22px" }}>
           <Pill tone={open ? "live" : m.status === "Settled" ? "good" : "bad"}>{m.status}</Pill>
-          <Pill tone="quiet">chain of {m.events.length} events</Pill>
+          <Pill tone="quiet">{m.events.length} linked events</Pill>
           <Link href={`/chains/${m.chainId}`} className="dk-pill is-link">
-            full chain record
+            full record on hedera
           </Link>
         </div>
         <Facts

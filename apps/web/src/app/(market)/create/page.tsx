@@ -49,7 +49,7 @@ function defaultTarget(): Target {
 const STAGES = [
   ["Target", "The one event you care about.", "you"],
   ["Linked", "Earlier events that drive it, kept only if history supports the link.", "builder"],
-  ["Locked", "The chain is registered on a Hedera topic; the rules can never change.", "hedera"],
+  ["Locked", "The market's events and rules are registered on a Hedera topic; they can never change.", "hedera"],
   ["Forecast", "Four AI specialists and a critic forecast every link, sealed before the deadline.", "agents"],
   ["Live", "The market opens at their forecast, about an hour before the first event.", "market"],
   ["Settled", "Each event resolves from Pyth; the market settles itself.", "oracle"],
@@ -119,8 +119,8 @@ export default function CreatePage() {
         <PageHead
           label="new market"
           title="Say it once."
-          accent="Get the whole chain."
-          lede="Name the event you care about. The builder finds the earlier events that drive it in ten days of Pyth history, keeps only the links that really hold, and registers the chain on Hedera. The AI forecasters price every link and the market opens at their forecast."
+          accent="Get the whole market."
+          lede="Name the event you care about. The builder finds the earlier events that drive it in ten days of Pyth history, keeps only the links that really hold, and registers the market's rules on Hedera. The AI forecasters price every link and the market opens at their forecast."
         />
         <Facts
           items={[
@@ -180,7 +180,7 @@ export default function CreatePage() {
               </select>
             </label>
             <button className="dk-btn" onClick={runDraft} disabled={busy !== null}>
-              {busy === "draft" ? "Reading…" : "Find the chain"}
+              {busy === "draft" ? "Reading…" : "Find the events"}
             </button>
           </div>
           {err && <p className="dk-warn">{err}</p>}
@@ -189,7 +189,7 @@ export default function CreatePage() {
         {draft?.spec.nodes && (
           <div className="dk-card" style={{ marginBottom: 22 }}>
             <div className="dk-card__head">
-              <span className="dk-card__label">the chain it found</span>
+              <span className="dk-card__label">the events it linked</span>
               <span className="dk-card__meta">links from 10 days of pyth history · not registered yet</span>
             </div>
             <ChainGraph

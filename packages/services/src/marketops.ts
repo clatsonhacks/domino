@@ -64,6 +64,8 @@ export async function createMarketOps(deps: {
     if (!dep) throw new Error(`no market deployment on ${network}`);
     return new MarketsClient({ network, factory: dep.factory, collateral: dep.collateral, privateKey: key });
   };
+  const LIST_TTL_MS = 5_000;
+  let listCache: { at: number; p: Promise<MarketListing[]> } | null = null;
   const chainSource = {
     async chain(chainId: string) {
       if (!(await deps.store.chain(chainId))) return undefined;
@@ -140,7 +142,24 @@ export async function createMarketOps(deps: {
       return withMarket;
     },
 
-    async list() {
+    /**
+     * Every market with its on-chain view. Concurrent callers share one read and the result is
+     * reused for a few seconds: the public RPC throttles bursts, and a page asks several times.
+     */
+    list() {
+      const now = Date.now();
+      if (listCache && now - listCache.at < LIST_TTL_MS) return listCache.p;
+      const p = readAll().catch((e) => {
+        listCache = null;
+        throw e;
+      });
+      listCache = { at: now, p };
+      return p;
+    },
+  };
+
+  async function readAll(): Promise<MarketListing[]> {
+    {
       const chains = await deps.store.chains();
       const out: MarketListing[] = [];
       for (const network of byNet.keys()) {
@@ -164,6 +183,6 @@ export async function createMarketOps(deps: {
         }
       }
       return out;
-    },
-  };
+    }
+  }
 }

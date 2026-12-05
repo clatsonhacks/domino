@@ -76,7 +76,9 @@ export function describeRule(node: ChainNode): string {
     case "release_value":
       return `${s.series} published value ${s.comparator} ${s.value}`;
     case "judgment":
-      return `Judgment: ${s.question} (needs ${s.resolversRequired} agreeing resolvers)`;
+      return s.news
+        ? `News event: ${s.question} YES if ${s.news.yesIf} Settled by the news oracle: ${s.news.primary.length ? `the primary source (${s.news.primary.join(", ")}) or ` : ""}${s.news.minIndependent} independent publishers, two model readers agreeing on exact quotes${s.news.noByAbsence ? "; NO if no registered source reports it by the window end" : ""}.`
+        : `Judgment: ${s.question} (needs ${s.resolversRequired} agreeing resolvers)`;
   }
 }
 
@@ -209,7 +211,11 @@ export function buildEvidence(spec: ChainSpec, inp: EvidenceInputs): EvidencePac
     } else if (node.source.kind === "release_value") {
       ev.notes.push("scheduled data release; compare consensus estimates with the threshold");
     } else {
-      ev.notes.push("judgment node: settles only after independent resolvers agree");
+      ev.notes.push(
+        node.source.kind === "judgment" && node.source.news
+          ? "news event: no price history; reason from base rates of such announcements and the current news flow. It settles from registered sources, so a rumour or a plan does not count"
+          : "judgment node: settles only after independent resolvers agree",
+      );
     }
     return ev;
   });

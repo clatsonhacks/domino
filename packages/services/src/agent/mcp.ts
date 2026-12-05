@@ -66,7 +66,9 @@ export async function runMcpStdio(agent: AgentRuntime, apiKey?: string): Promise
 
 /**
  * Streamable HTTP (stateless): POST /mcp with `Authorization: Bearer <Domino API key>` for write
- * tools. Without a key only read tools succeed. Binds to localhost unless told otherwise.
+ * tools (or the key in the path, POST /mcp/<key>, for clients without custom headers). Without a key
+ * only read tools succeed, including prepare_* (unsigned transactions for your own wallet).
+ * Binds to localhost unless told otherwise.
  */
 export function serveMcpHttp(agent: AgentRuntime, opts: { port: number; host?: string; log?: (m: string) => void }): HttpServer {
   const log = opts.log ?? (() => {});
@@ -77,11 +79,13 @@ export function serveMcpHttp(agent: AgentRuntime, opts: { port: number; host?: s
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "OPTIONS") return void res.writeHead(204).end();
     if (url.pathname === "/health") return void res.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":true}');
-    if (url.pathname !== "/mcp") return void res.writeHead(404).end();
+    // The key may also sit in the path (/mcp/dmn_...) for clients that cannot send headers, e.g. ChatGPT connectors.
+    const inPath = /^\/mcp\/(dmn_[0-9a-f]+)$/.exec(url.pathname)?.[1];
+    if (url.pathname !== "/mcp" && !inPath) return void res.writeHead(404).end();
     if (req.method !== "POST") return void res.writeHead(405, { Allow: "POST" }).end();
 
     let user: AgentAccount | undefined;
-    const auth = req.headers.authorization;
+    const auth = req.headers.authorization ?? (inPath ? `Bearer ${inPath}` : undefined);
     if (auth) {
       const key = /^Bearer\s+(dmn_[0-9a-f]+)$/.exec(auth)?.[1];
       user = key ? await agent.accounts.byApiKey(key) : undefined;

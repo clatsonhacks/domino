@@ -17,7 +17,7 @@ const meaCulpa = Mea_Culpa({ subsets: ["latin"], weight: "400", variable: "--fon
 
 export const metadata: Metadata = {
   title: { default: "Domino · prediction markets on linked events", template: "%s · Domino" },
-  description: "Prediction markets on Hedera where each market is a chain of linked events. AI agents forecast every link, open the market at their forecast, and trade for you inside your limits.",
+  description: "Prediction markets on Hedera where each market covers a series of linked events. AI agents forecast every link, open the market at their forecast, and trade for you inside your limits.",
 };
 
 export const viewport: Viewport = { themeColor: "#0a0a0a", colorScheme: "dark" };

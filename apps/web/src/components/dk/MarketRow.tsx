@@ -35,7 +35,7 @@ export default function MarketRow({ m }: { m: MarketListItem }) {
         <span className="dk-list__main">
           <span className="dk-pills">
             <Pill tone={open ? "live" : m.view.status === "Settled" ? "good" : "bad"}>
-              {m.view.status} · chain of {nodes.length}
+              {m.view.status} · {nodes.length} linked events
             </Pill>
             <Pill tone="quiet">{m.network === "hedera-testnet" ? "hedera" : "base"}</Pill>
             {resolved > 0 && open && <Pill>{resolved} resolved</Pill>}

@@ -162,7 +162,18 @@ API key (shown once, keep it secret): ${apiKey}`);
       case "daemon": {
         const interval = Number(args[0] ?? 30) * 1000;
         console.log(`daemon running every ${interval / 1000}s`);
+        let lastNewsPoll = 0;
         for (;;) {
+          // the news oracle watches its sources continuously: a NO by absence needs an unbroken poll log
+          if (Date.now() - lastNewsPoll >= 10 * 60_000) {
+            lastNewsPoll = Date.now();
+            try {
+              const r = await rt.news.poll();
+              console.log(`${new Date().toISOString()} news oracle: ${r.polled} sources polled, ${r.added} new captures${r.failed.length ? `, failed: ${r.failed.join(", ")}` : ""}`);
+            } catch (e) {
+              console.error(`news poll: ${(e as Error).message}`);
+            }
+          }
           if (config.env.DOMINO_HOURLY !== "off") await ensureHourly();
           await domino.tick();
           if (rt.markets) {
@@ -184,6 +195,23 @@ API key (shown once, keep it secret): ${apiKey}`);
           await new Promise((r) => setTimeout(r, interval));
         }
       }
+      case "oracle:poll": {
+        console.log(await rt.news.poll());
+        break;
+      }
+      case "oracle:health": {
+        for (const h of await rt.news.health()) console.log(`${h.sourceId.padEnd(11)} tier ${h.tier}  ${String(h.captures).padStart(4)} captures  last ${h.lastPollAt ?? "never"} ${h.lastOk === false ? "FAILED" : ""}`);
+        break;
+      }
+      case "oracle:settle": {
+        // A dry run of the news oracle on a question file (no market, nothing posted to Hedera).
+        const q = JSON.parse(await readFile(args[0]!, "utf8"));
+        const { settle } = await import("@domino/oracle");
+        const rec = await settle({ question: q, register: rt.news.register, captures: await rt.news.store.captures(), polls: await rt.news.store.polls(), readers: rt.news.readers });
+        await rt.news.saveRecord(args[1] ?? "check", args[2] ?? "question", rec);
+        console.log(JSON.stringify({ recordHash: rec.recordHash, captures: rec.captures.map((c) => `${c.sourceId}: ${c.title}`), readings: rec.readings.map((r) => ({ reader: r.readerId, model: r.model, accepted: r.validation.accepted.length, leads: r.validation.leads.length, rejected: r.validation.rejected.map((x) => x.reason), rule: r.rule.kind, error: r.error })), result: rec.result }, null, 2));
+        break;
+      }
       case "api": {
         const port = Number(args[0] ?? config.env.API_PORT);
         createApi({
@@ -196,6 +224,7 @@ API key (shown once, keep it secret): ${apiKey}`);
           treasury: rt.treasury ? () => rt.treasury!.status() : undefined,
           markets: rt.markets,
           agent: rt.agent,
+          news: rt.news,
           writeToken: process.env.DOMINO_API_TOKEN,
         }).listen(port, () => console.log(`Domino API on http://localhost:${port}/api/chains`));
         return; // keep serving

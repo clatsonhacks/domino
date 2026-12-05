@@ -155,8 +155,9 @@ export class Domino {
 
   async registerChain(input: unknown): Promise<ChainEntry> {
     const spec = parseChainSpec(input);
-    const judgment = spec.nodes.find((n) => n.source.kind === "judgment");
-    if (judgment) throw new Error(`node ${judgment.id} is a judgment node; multi-resolver review is not built, so it could never be graded`);
+    // A judgment event needs the news oracle's policy (who counts, how many independent sources); without one it could never be settled.
+    const judgment = spec.nodes.find((n) => n.source.kind === "judgment" && !n.source.news);
+    if (judgment) throw new Error(`node ${judgment.id} is a judgment node without a news policy, so it could never be settled`);
     if (await this.d.store.chain(spec.id)) throw new Error(`chain ${spec.id} already registered`);
     if (Date.parse(spec.commitDeadline) <= Date.now()) throw new Error(`commit deadline ${spec.commitDeadline} has passed`);
     const topicId = await this.d.hcs.createTopic(`domino:${spec.id}`);
@@ -279,7 +280,7 @@ export class Domino {
 
   async resolve(chainId: string, now = nowSec()): Promise<number> {
     const { entry, ledger } = await this.ledger(chainId);
-    const deps: ResolverDeps = { pyth: this.d.pyth, kalshi: this.d.kalshi, bls: this.d.bls, store: this.d.store, priceDelaySec: this.d.priceDelaySec };
+    const deps: ResolverDeps = { pyth: this.d.pyth, kalshi: this.d.kalshi, bls: this.d.bls, store: this.d.store, priceDelaySec: this.d.priceDelaySec, news: this.d.news };
     await snapshotKalshi(entry.spec, deps, now);
     const seen = new Set([...Object.keys(ledger.outcomes), ...ledger.unresolved.map((u) => u.nodeId)]);
     const msgs = await dueResolutions(entry.spec, seen, deps, now);

@@ -31,7 +31,7 @@ spec fixed on HCS               grade per link vs baseline ──► reward spli
 | Path | What it is |
 |---|---|
 | `packages/core` | Chain specs (zod), forecasts, per-link log scoring, propagation, commit-reveal hashing, resolution rules, Pyth feed ids. Browser-safe. |
-| `packages/oracle` | Pyth Hermes client (bearer API key, sampled history), Kalshi implied probability, BLS CPI client, price-node resolver |
+| `packages/oracle` | Pyth Hermes client (bearer API key, sampled history), Kalshi implied probability, BLS CPI client, price-node resolver, multi-source news oracle (`src/news`) |
 | `packages/hedera` | HCS message types, topic create/submit, mirror reader with chunk reassembly, ledger rebuilt from a topic. `@domino/hedera/browser` for the dashboard. |
 | `packages/agents` | Evidence builder (historical replay), statistical baseline, Claude specialists + critic, debate round, log-odds pooling, commit store |
 | `packages/services` | Operator: registry, registrar, forecaster, revealer, resolver, grader, relay, read model, JSON/SSE API, daemon, **local simulation network** |
@@ -169,7 +169,7 @@ HCS topics are open: anyone can submit anything. Nothing read from a topic is tr
 - The spec is fixed at registration, and only the operator's own register message (its sequence number and hash) defines the chain. A child's window starts after its parent's ends; the commit deadline is at or before the root window; at most 8 nodes, so a full reveal always fits in one HCS message.
 - Agent identities are self-registered: the registry message must be paid by the account it names, and the first one per agent id wins. The operator's own ids (its specialists and the baseline) are pinned to their accounts, so nobody can squat them. Anyone else can join and is scored, but only allowlisted agents are paid.
 - Commits must be paid by the agent's registered account and land at or before the deadline (compared to the nanosecond); one per agent. Reveals count only after the deadline. Unrevealed commits score worst-case and earn nothing.
-- Only the resolver account's resolutions count; the first final (resolved or invalid) resolution per node wins. Stale or low-confidence Pyth prints make a node invalid instead of guessing. Judgment nodes are refused at registration until multi-resolver review exists.
+- Only the resolver account's resolutions count; the first final (resolved or invalid) resolution per node wins. Stale or low-confidence Pyth prints make a node invalid instead of guessing. News events (judgment nodes) must carry a news policy; the news oracle settles them only when two readers from different model families agree on exact quotes from the primary source or from independent publishers, and posts `needs_review` on a conflict.
 - Grades and the reward split are computed once, saved, and then posted; a crash or a late reveal cannot change them. Only the first grade per agent on a topic counts, so nothing is relayed or paid twice.
 - The desk's own consensus is not served, and the trader posts nothing, before the commit deadline. The dashboard only shows messages from known accounts.
 - The vault pays only registered payees, within per-payout and per-epoch caps, once per HCS grade, and only when called by the governed Account through the timelocked path.
@@ -183,7 +183,7 @@ pnpm test:contracts     # Foundry
 
 ## Known limits
 
-- Judgment nodes are refused at registration; multi-resolver voting is not built.
+- The news oracle reads only its 12 registered feeds; an event reported nowhere else stays unsettled until the give-up time, then goes to a person.
 - Kalshi shifts are resolved from resolver snapshots at the window boundaries (hashed into the evidence), not from an exchange-signed source.
 - Pyth Hermes requires an API key since the Aug 26, 2026 Core upgrade, and each key is limited to the feeds in its plan.
 - Evidence history is short (about 7 samples per node over 10 days for multi-hour chains), so the baseline falls back to base rates for most conditionals.
