@@ -23,7 +23,7 @@ export function AgentPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, pending]);
 
-  if (path.startsWith("/ask")) return null; // the Ask page is the agent, full size
+  if (path.startsWith("/ask") || path.startsWith("/create")) return null; // these pages carry the agent themselves
   return (
     <div className="dk dk-float">
       {!open && (
