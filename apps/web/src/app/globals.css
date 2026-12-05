@@ -1,0 +1,275 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------ */
+/* Wire & Bone tokens (docs/design-spec.md §3)                          */
+/* ------------------------------------------------------------------ */
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-ink-950: #07080a;
+  --color-ink-900: #0b0c0e;
+  --color-ink-850: #101216;
+  --color-ink-800: #15181d;
+  --color-ink-750: #1b1f25;
+  --color-line-700: #23272e;
+  --color-line-600: #2e333b;
+
+  --color-fg-100: #ede9df;
+  --color-fg-300: #b4b8bf;
+  --color-fg-400: #8b9099;
+  --color-fg-500: #5d636c;
+
+  --color-bone-100: #f3eee2;
+  --color-bone-200: #e8e1cf;
+  --color-bone-400: #bdb6a4;
+  --color-bone-600: #7d776a;
+  --color-pip: #0b0c0e;
+  --color-brass: #b8925a;
+
+  --color-amber-300: #ffc95c;
+  --color-amber-400: #ffb224;
+  --color-amber-900: #3a2a08;
+
+  --color-yes-400: #36d6b0;
+  --color-yes-900: #0e332b;
+  --color-no-400: #ff6b57;
+  --color-no-900: #3a1712;
+  --color-review-400: #6ea8fe;
+  --color-review-900: #13243d;
+  --color-void-400: #8b9099;
+
+  --color-hedera: #e8e1cf;
+  --color-base: #5b8cff;
+
+  --color-skill-n4: #ff6b57;
+  --color-skill-n3: #d85a4a;
+  --color-skill-n2: #9c4439;
+  --color-skill-n1: #55302b;
+  --color-skill-0: #1b1f25;
+  --color-skill-p1: #1f4a40;
+  --color-skill-p2: #23806a;
+  --color-skill-p3: #2db394;
+  --color-skill-p4: #36d6b0;
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-tile: 10px;
+  --radius-pill: 999px;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --shadow-tile: 0 1px 0 #ffffff14 inset, 0 -2px 0 #00000033 inset, 0 12px 24px -12px #000000cc, 0 2px 0 var(--color-bone-400);
+  --shadow-glow-amber: 0 0 0 1px #ffb22466, 0 0 24px -4px #ffb22488;
+  --shadow-glow-yes: 0 0 0 1px #36d6b055, 0 0 20px -6px #36d6b077;
+  --shadow-glow-no: 0 0 0 1px #ff6b5755, 0 0 20px -6px #ff6b5777;
+
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.8s linear infinite;
+  --animate-sweep: sweep 2.4s var(--ease-in-out) infinite;
+  --animate-scanline: scanline 600ms var(--ease-standard) 1 forwards;
+  --animate-flash: flash 900ms var(--ease-standard) 1;
+
+  @keyframes breathe {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+  @keyframes sweep {
+    0% { transform: translateX(-120%); }
+    60%, 100% { transform: translateX(220%); }
+  }
+  @keyframes scanline {
+    0% { top: 0; opacity: 1; }
+    100% { top: 100%; opacity: 0; }
+  }
+  @keyframes flash {
+    0% { background-color: var(--color-amber-900); }
+    100% { background-color: transparent; }
+  }
+}
+
+@theme inline {
+  --font-display: var(--font-newsreader), ui-serif, Georgia, serif;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", monospace;
+}
+
+/* ------------------------------------------------------------------ */
+/* Base                                                                */
+/* ------------------------------------------------------------------ */
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-ink-900);
+  }
+  body {
+    background: var(--color-ink-900);
+    color: var(--color-fg-100);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 21px;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+  }
+  ::selection {
+    background: var(--color-amber-400);
+    color: var(--color-ink-900);
+  }
+  :focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--color-ink-900), 0 0 0 4px var(--color-amber-400);
+    border-radius: var(--radius-xs);
+  }
+  table {
+    border-collapse: collapse;
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Type scale (§3.2)                                                   */
+/* ------------------------------------------------------------------ */
+@utility display-xl {
+  font-family: var(--font-display);
+  font-size: clamp(44px, 6vw, 72px);
+  line-height: 1;
+  font-weight: 400;
+  letter-spacing: -0.025em;
+  font-variation-settings: "opsz" 72;
+}
+@utility display-lg {
+  font-family: var(--font-display);
+  font-size: clamp(34px, 4vw, 48px);
+  line-height: 1.08;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  font-variation-settings: "opsz" 72;
+}
+@utility display-md {
+  font-family: var(--font-display);
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+@utility title {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 560;
+  letter-spacing: -0.005em;
+}
+@utility body-sm {
+  font-size: 13px;
+  line-height: 19px;
+}
+@utility data {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+@utility data-sm {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+@utility slug {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 14px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+@utility micro {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 12px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+@utility tnum {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* ------------------------------------------------------------------ */
+/* Textures (§3.4)                                                     */
+/* ------------------------------------------------------------------ */
+@utility bg-grid {
+  background-image:
+    linear-gradient(#ffffff08 1px, transparent 1px),
+    linear-gradient(90deg, #ffffff08 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at 50% 45%, #000 0%, #000 35%, transparent 70%);
+}
+@utility hatch-void {
+  background-image: repeating-linear-gradient(135deg, #8b909926 0 4px, transparent 4px 8px);
+}
+@utility hatch-void-strong {
+  background-image: repeating-linear-gradient(135deg, #0b0c0e55 0 4px, transparent 4px 8px);
+}
+@utility skeleton {
+  background: linear-gradient(90deg, var(--color-ink-800) 0%, var(--color-ink-750) 50%, var(--color-ink-800) 100%);
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+  border-radius: var(--radius-xs);
+}
+
+.grain::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100;
+  opacity: 0.035;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+.sr-only-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Scrollbars that belong to a dark terminal */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-600) transparent;
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion (§11)                                                */
+/* ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .skeleton {
+    animation: none;
+  }
+  .motion-scanline {
+    display: none;
+  }
+}

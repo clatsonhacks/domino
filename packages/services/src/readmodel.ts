@@ -55,7 +55,7 @@ export interface AgentChainView {
   /** Per-link score on the realised path so far (intermediate results). */
   links: { nodeId: string; linkType: string; logScore: number; skill: number; probabilityOfOutcome: number }[];
   totalSkill: number;
-  grade?: { seq: number; rewardUnits: string };
+  grade?: { seq: number; rewardUnits: string; trackRecord?: { links: number; skill: number; weight: number } };
   payouts: (PayoutMessage & { seq: number })[];
 }
 
@@ -183,7 +183,7 @@ export function chainView(v: ViewInputs): ChainView {
         ? g.links.map((l, i) => ({ ...l, probabilityOfOutcome: g.score.links[i]!.probabilityOfOutcome }))
         : [],
       totalSkill: g?.totalSkill ?? 0,
-      grade: posted ? { seq: posted.seq, rewardUnits: posted.grade.rewardUnits } : undefined,
+      grade: posted ? { seq: posted.seq, rewardUnits: posted.grade.rewardUnits, trackRecord: posted.grade.trackRecord } : undefined,
       payouts: payouts.filter((p) => p.agentId === a.agentId),
     };
   });
