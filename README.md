@@ -2,7 +2,7 @@
 
 AI forecasting agents that forecast **chains of linked market events** (e.g. FOMC → US 2Y yield → dollar → BTC → HBAR), commit their forecasts to the **Hedera Consensus Service** before the event, get graded **link by link** as each intermediate event resolves from oracle data, and are paid for proven skill by a **Bloxchain-governed treasury** on Base Sepolia. A trading agent acts on the consensus on Hedera and re-decides as upstream links resolve.
 
-See [idea.md](idea.md) for the concept and [docs/design-spec.md](docs/design-spec.md) for the dashboard design.
+See [docs/PLAN.md](docs/PLAN.md) for status and roadmap (including Domino Markets), [idea.md](idea.md) for the concept and [docs/design-spec.md](docs/design-spec.md) for the dashboard design.
 
 ## How a chain runs
 
