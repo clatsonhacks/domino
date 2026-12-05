@@ -28,7 +28,18 @@ const pub = createPublicClient({ chain: HEDERA, transport: http(RPC) });
 type WalletState = { address: Address | null; error: string | null; set(p: Partial<Pick<WalletState, "address" | "error">>): void };
 export const useWallet = create<WalletState>()((set) => ({ address: null, error: null, set: (p) => set(p) }));
 
-export const hasWallet = () => typeof window !== "undefined" && !!window.ethereum;
+/**
+ * The injected wallet to use. With several wallet extensions installed,
+ * window.ethereum may be another wallet that has never authorised this site; prefer
+ * MetaMask when it is among them.
+ */
+export function provider(): EIP1193Provider | undefined {
+  if (typeof window === "undefined" || !window.ethereum) return undefined;
+  const list = (window.ethereum as EIP1193Provider & { providers?: (EIP1193Provider & { isMetaMask?: boolean })[] }).providers;
+  return list?.find((p) => p.isMetaMask) ?? window.ethereum;
+}
+
+export const hasWallet = () => !!provider();
 
 async function ensureHedera(eth: EIP1193Provider) {
   const hex = `0x${HEDERA.id.toString(16)}` as const;
@@ -45,7 +56,7 @@ async function ensureHedera(eth: EIP1193Provider) {
 }
 
 export async function connectWallet(): Promise<Address | null> {
-  const eth = window.ethereum;
+  const eth = provider();
   if (!eth) {
     useWallet.getState().set({ error: "No wallet found. Install MetaMask, then reload." });
     return null;
@@ -63,7 +74,7 @@ export async function connectWallet(): Promise<Address | null> {
 
 /** Reconnect silently if the site is already authorised in the wallet; follow account switches. */
 export function watchWallet(): () => void {
-  const eth = window.ethereum;
+  const eth = provider();
   if (!eth) return () => {};
   void (eth.request({ method: "eth_accounts" }) as Promise<Address[]>).then(([a]) => a && useWallet.getState().set({ address: a }));
   const onAccounts = (as: unknown) => useWallet.getState().set({ address: ((as as Address[])[0] ?? null) as Address | null });
@@ -80,9 +91,13 @@ type Prepared = { network: string; transactions: { to: Address; data: Hex; what:
  * waiting for every receipt. `onStep` reports progress ("approve 5.1 tUSDC", "buy 5 shares").
  */
 export async function signPrepared(tool: string, input: unknown, onStep?: (what: string) => void): Promise<Hex[]> {
-  const eth = window.ethereum;
-  const account = useWallet.getState().address;
-  if (!eth || !account) throw new Error("connect your wallet first");
+  const eth = provider();
+  if (!eth || !useWallet.getState().address) throw new Error("connect your wallet first");
+  // Ask the wallet which account it has authorised for this site right now (it may have been
+  // switched or the permission revoked since the page loaded), and send from exactly that one.
+  const [account] = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
+  if (!account) throw new Error("the wallet did not authorise an account for this site");
+  useWallet.getState().set({ address: account });
   const r = await callAgentTool<Prepared>(tool, input, null);
   if (!r.ok) throw new Error(r.error);
   if (r.result.network !== "hedera-testnet") throw new Error(`this market is on ${r.result.network}; wallet trading runs on Hedera testnet`);
@@ -91,7 +106,15 @@ export async function signPrepared(tool: string, input: unknown, onStep?: (what:
   const hashes: Hex[] = [];
   for (const tx of r.result.transactions) {
     onStep?.(tx.what);
-    const hash = await wallet.sendTransaction({ to: tx.to, data: tx.data });
+    let hash: Hex;
+    try {
+      hash = await wallet.sendTransaction({ to: tx.to, data: tx.data });
+    } catch (e) {
+      const code = (e as { code?: number; cause?: { code?: number } }).code ?? (e as { cause?: { code?: number } }).cause?.code;
+      if (code === 4001) throw new Error("you rejected it in the wallet");
+      if (code === 4100) throw new Error("the wallet has not authorised this site for that account: open MetaMask, pick the connected account (or connect this one to localhost:3000), then try again");
+      throw e;
+    }
     const rc = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
     if (rc.status !== "success") throw new Error(`${tx.what} reverted on Hedera (${hash})`);
     hashes.push(hash);

@@ -25,7 +25,8 @@ export const viewport: Viewport = { themeColor: "#0a0a0a", colorScheme: "dark" }
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${newsreader.variable} ${geist.variable} ${plexMono.variable} ${poppins.variable} ${b612.variable} ${inter.variable} ${meaCulpa.variable}`}>
-      <body>
+      {/* browser extensions (Grammarly, wallets) add attributes to <body> before React loads */}
+      <body suppressHydrationWarning>
         <Providers>
           {children}
           <AgentPanel />
