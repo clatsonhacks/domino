@@ -50,7 +50,7 @@ function Wallet() {
       {address ? (
         <Link href="/portfolio" className="dk-connect is-on is-wallet" title={`${address} on Hedera testnet`}>
           <i />
-          {data ? `${Number(data.tUSDC).toFixed(2)} tUSDC` : shortAddr(address)}
+          {data ? `${data.hbar.toFixed(2)} HBAR` : shortAddr(address)}
         </Link>
       ) : (
         <button className="dk-connect is-wallet" disabled={busy} onClick={() => void connectWallet()} title="Connect MetaMask on Hedera testnet">

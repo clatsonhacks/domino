@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import { describeRule } from "@domino/agents";
 import type { ActionMessage } from "@domino/hedera";
-import { eventMask, erc20Abi, marketAbi, type MarketView, type MarketsNetwork } from "@domino/markets";
+import { eventMask, marketAbi, toUnits, type MarketView, type MarketsNetwork } from "@domino/markets";
 import { encodeFunctionData, type Address, type Hex } from "viem";
 import { checkLaunch, checkTrade, fmt, recordSpend, type AccountStore, type AgentAccount, type Rule } from "./accounts.js";
 import type { MarketListing, MarketOps } from "../marketops.js";
@@ -37,7 +37,6 @@ export interface ToolContext {
   trading(user: AgentAccount, network: MarketsNetwork): TradingPort;
   /** A read-only client. */
   reader(network: MarketsNetwork): TradingPort;
-  collateral(network: MarketsNetwork): Address;
   /** Log an action to a chain's HCS topic (operator-paid). */
   postAction?(chainId: string, msg: ActionMessage): Promise<void>;
   now?: () => Date;
@@ -54,7 +53,8 @@ export interface Tool {
 // ------------------------------------------------------------------ helpers
 
 const pct = (wad: bigint) => Math.round(Number((wad * 10_000n) / 10n ** 18n)) / 100;
-const units = (shares: number) => BigInt(Math.round(shares * 1e6));
+/** Shares (or HBAR) to base units: 1 share = 1e8 tinybars = 1 HBAR. */
+const units = (shares: number) => toUnits(shares);
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "a 0x market address");
 const eventInput = z
   .record(z.string(), z.boolean())
@@ -246,7 +246,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "get_account",
-    description: "Your agent account: address, tUSDC balance, limits, today's spending, rules, and your positions in every market.",
+    description: "Your agent account: address, HBAR balance, limits, today's spending, rules, and your positions in every market.",
     input: z.object({}),
     write: false,
     async run(ctx) {
@@ -256,7 +256,7 @@ export const TOOLS: Tool[] = [
       return {
         address: user.address,
         network: user.network,
-        tUSDC: fmt(await r.balance(user.address)),
+        hbar: fmt(await r.balance(user.address)),
         limits: { perTrade: fmt(BigInt(user.limits.perTradeUnits)), daily: fmt(BigInt(user.limits.dailyUnits)), killed: user.limits.killed, allowedMarkets: user.limits.allowedMarkets ?? "all" },
         today: { spent: fmt(BigInt(user.usage.spentUnits)), launches: user.usage.launches },
         rules: user.rules.filter((x) => !x.firedAt),
@@ -266,21 +266,8 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    name: "get_test_tokens",
-    description: "Claim 1,000 tUSDC (test money, no value) into your agent account. Once a day.",
-    input: z.object({}),
-    write: true,
-    async run(ctx) {
-      const user = needUser(ctx);
-      const t = ctx.trading(user, "hedera-testnet");
-      const before = await t.balance(user.address);
-      await t.ensureFunds(before + 1n);
-      return { tUSDC: fmt(await t.balance(user.address)) };
-    },
-  },
-  {
     name: "quote",
-    description: "Price of buying or selling shares of an event, and the probability before and after. A share pays 1 tUSDC if the event happens.",
+    description: "Price of buying or selling shares of an event, and the probability before and after. A share pays 1 HBAR if the event happens.",
     input: z.object({ market: address, event: eventInput, side: z.enum(["buy", "sell"]), shares: z.number().positive() }),
     write: false,
     async run(ctx, i: { market: string; event: Record<string, boolean>; side: "buy" | "sell"; shares: number }) {
@@ -298,7 +285,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "buy",
-    description: "Buy shares of an event from your agent account, within your limits. Each share pays 1 tUSDC if the event happens.",
+    description: "Buy shares of an event from your agent account, within your limits. Each share pays 1 HBAR if the event happens.",
     input: z.object({ market: address, event: eventInput, shares: z.number().positive().max(1000) }),
     write: true,
     async run(ctx, i: { market: string; event: Record<string, boolean>; shares: number }) {
@@ -315,7 +302,7 @@ export const TOOLS: Tool[] = [
       recordSpend(user, q.total, ctx.now?.());
       await ctx.accounts.save(user);
       const after = await t.eventPrice(m.address, mask);
-      const summary = `bought ${i.shares} shares of [${describeEvent(m, i.event)}] for ${fmt(q.total)} tUSDC; probability ${pct(before)}% -> ${pct(after)}%`;
+      const summary = `bought ${i.shares} shares of [${describeEvent(m, i.event)}] for ${fmt(q.total)} HBAR; probability ${pct(before)}% -> ${pct(after)}%`;
       await log(ctx, m, user, "buy", summary, r.hash, q.total);
       return { done: summary, tx: r.hash };
     },
@@ -332,7 +319,7 @@ export const TOOLS: Tool[] = [
       const t = ctx.trading(user, m.network);
       const mask = maskOf(m, i.event);
       const r = await t.sell(m.address, mask, units(i.shares));
-      const summary = `sold ${i.shares} shares of [${describeEvent(m, i.event)}] for ${fmt(r.quote.net)} tUSDC`;
+      const summary = `sold ${i.shares} shares of [${describeEvent(m, i.event)}] for ${fmt(r.quote.net)} HBAR`;
       await log(ctx, m, user, "sell", summary, r.hash, r.quote.net);
       return { done: summary, tx: r.hash };
     },
@@ -349,7 +336,7 @@ export const TOOLS: Tool[] = [
       const before = await t.balance(user.address);
       const hash = m.view.status === "Cancelled" ? await t.refund(m.address) : await t.redeem(m.address);
       const got = (await t.balance(user.address)) - before;
-      const summary = `${m.view.status === "Cancelled" ? "refunded" : "redeemed"} ${fmt(got)} tUSDC`;
+      const summary = `${m.view.status === "Cancelled" ? "refunded" : "redeemed"} ${fmt(got)} HBAR`;
       await log(ctx, m, user, "redeem", summary, hash, got);
       return { done: summary, tx: hash };
     },
@@ -394,7 +381,7 @@ export const TOOLS: Tool[] = [
   {
     name: "prepare_buy",
     description:
-      "For people who sign with their own wallet: the two transactions (approve tUSDC, then buy) to buy shares of an event, unsigned. Nothing is sent.",
+      "For people who sign with their own wallet: the transaction that buys shares of an event, paid in HBAR sent with it (`value`, in weibars as wallets expect; anything above the price comes straight back). Unsigned; nothing is sent.",
     input: z.object({ market: address, event: eventInput, shares: z.number().positive(), slippagePercent: z.number().min(0).max(20).default(1) }),
     write: false,
     async run(ctx, i: { market: string; event: Record<string, boolean>; shares: number; slippagePercent: number }) {
@@ -406,8 +393,13 @@ export const TOOLS: Tool[] = [
         network: m.network,
         quote: fmt(q.total),
         transactions: [
-          { to: ctx.collateral(m.network), data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [m.address, maxCost] }), what: `approve ${fmt(maxCost)} tUSDC` },
-          { to: m.address, data: encodeFunctionData({ abi: marketAbi, functionName: "buy", args: [mask, units(i.shares), maxCost] }), what: `buy ${i.shares} shares` },
+          {
+            to: m.address,
+            data: encodeFunctionData({ abi: marketAbi, functionName: "buy", args: [mask, units(i.shares), maxCost] }),
+            // tinybars inside the EVM, weibars (x 1e10) over JSON-RPC
+            value: `0x${(maxCost * 10_000_000_000n).toString(16)}`,
+            what: `buy ${i.shares} shares for up to ${fmt(maxCost)} HBAR`,
+          },
         ],
       };
     },
@@ -441,22 +433,13 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    name: "prepare_test_tokens",
-    description: "For people who sign with their own wallet: the transaction that claims 1,000 tUSDC (test money) from the faucet, once a day.",
-    input: z.object({}),
-    write: false,
-    async run(ctx) {
-      return { network: "hedera-testnet", transactions: [{ to: ctx.collateral("hedera-testnet"), data: encodeFunctionData({ abi: erc20Abi, functionName: "faucet", args: [] }), what: "claim 1,000 tUSDC" }] };
-    },
-  },
-  {
     name: "wallet",
-    description: "Any wallet address's tUSDC balance and its positions in every Hedera market (read-only).",
+    description: "Any wallet address's HBAR balance and its positions in every Hedera market (read-only).",
     input: z.object({ address }),
     write: false,
     async run(ctx, i: { address: string }) {
       const who = i.address as Address;
-      return { address: who, network: "hedera-testnet", tUSDC: fmt(await ctx.reader("hedera-testnet").balance(who)), positions: await positionsOf(ctx, who) };
+      return { address: who, network: "hedera-testnet", hbar: fmt(await ctx.reader("hedera-testnet").balance(who)), positions: await positionsOf(ctx, who) };
     },
   },
 ];

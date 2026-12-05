@@ -35,7 +35,12 @@ interface IERC20Min {
  * b * ln(S_after / S_before). Buys round the cost up, sells round proceeds down.
  *
  * Trust: the `resolver` alone reports outcomes (v1 has no challenge window; use a governed account
- * as the resolver). Collateral is a 6-decimal token such as USDC.
+ * as the resolver).
+ *
+ * Collateral: with `collateral == address(0)` the market runs on the chain's native coin (HBAR on
+ * Hedera: amounts are tinybars, so 1 share pays 1e8 tinybars = 1 HBAR). Buys are paid with
+ * msg.value (any excess is returned), sells, redemptions and refunds are paid in HBAR.
+ * Otherwise `collateral` is an ERC-20 (kept for markets deployed before the switch to HBAR).
  */
 contract DominoMarket {
     enum Status {
@@ -131,7 +136,7 @@ contract DominoMarket {
         if (p.nodeCount < 2 || p.nodeCount > MAX_NODES) revert BadParams();
         uint256 n = uint256(1) << p.nodeCount;
         if (p.openingProbs.length != n || p.b == 0 || p.feeBps > MAX_FEE_BPS) revert BadParams();
-        if (p.collateral == address(0) || p.creator == address(0) || p.resolver == address(0) || p.feeRecipient == address(0)) revert BadParams();
+        if (p.creator == address(0) || p.resolver == address(0) || p.feeRecipient == address(0)) revert BadParams();
 
         collateral = IERC20Min(p.collateral);
         creator = p.creator;
@@ -166,10 +171,17 @@ contract DominoMarket {
 
     // ------------------------------------------------------------------ setup
 
+    /// @notice True when the market runs on the native coin (HBAR) rather than a token.
+    function isNative() public view returns (bool) {
+        return address(collateral) == address(0);
+    }
+
     /// @notice Open trading once the maker's worst-case loss is covered by the collateral held.
-    function activate() external {
+    /// In native mode the deposit is sent with this call.
+    function activate() external payable {
         if (status != Status.Pending) revert WrongStatus();
-        if (collateral.balanceOf(address(this)) < lossBound) revert BadParams();
+        if (msg.value != 0 && !isNative()) revert BadParams();
+        if (_balance() < lossBound) revert BadParams();
         status = Status.Open;
         emit Opened(creator, lossBound);
     }
@@ -223,7 +235,7 @@ contract DominoMarket {
 
     // --------------------------------------------------------------- trading
 
-    function buy(uint64 e, uint256 amount, uint256 maxCost) external nonReentrant returns (uint256 total) {
+    function buy(uint64 e, uint256 amount, uint256 maxCost) external payable nonReentrant returns (uint256 total) {
         if (status != Status.Open) revert WrongStatus();
         uint64 a = e & alive;
         (uint256 cost, uint256 newS, uint256 k,) = _buyMath(a, amount);
@@ -247,6 +259,8 @@ contract DominoMarket {
 
         _pull(msg.sender, total);
         emit Trade(msg.sender, true, a, amount, cost, fee);
+        // native: return whatever was sent above the price (the slippage margin)
+        if (msg.value > total) _push(msg.sender, msg.value - total);
     }
 
     function sell(uint64 e, uint256 amount, uint256 minProceeds) external nonReentrant returns (uint256 net) {
@@ -307,7 +321,7 @@ contract DominoMarket {
         if (msg.sender != resolver) revert NotResolver();
         if (status != Status.Open) revert WrongStatus();
         status = Status.Cancelled;
-        uint256 bal = collateral.balanceOf(address(this));
+        uint256 bal = _balance();
         uint256 scale = posSpent == 0 || bal >= posSpent ? WAD : (bal * WAD) / posSpent;
         refundScale = scale;
         creatorClaim = bal - (posSpent * scale) / WAD;
@@ -318,7 +332,7 @@ contract DominoMarket {
     function _settle() internal {
         finalState = outcomeMask;
         status = Status.Settled;
-        uint256 bal = collateral.balanceOf(address(this));
+        uint256 bal = _balance();
         uint256 need = totalShares[finalState] + feesAccrued;
         creatorClaim = bal > need ? bal - need : 0;
         feeClaim = feesAccrued;
@@ -428,18 +442,33 @@ contract DominoMarket {
         posSpent = posSpent + af - b4;
     }
 
+    function _balance() internal view returns (uint256) {
+        return isNative() ? address(this).balance : collateral.balanceOf(address(this));
+    }
+
     function _pull(address from, uint256 amount) internal {
+        if (isNative()) {
+            if (msg.value < amount) revert TransferFailed();
+            return;
+        }
+        if (msg.value != 0) revert TransferFailed();
         (bool ok, bytes memory data) = address(collateral).call(abi.encodeWithSelector(IERC20Min.transferFrom.selector, from, address(this), amount));
         if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) revert TransferFailed();
     }
 
     function _push(address to, uint256 amount) internal {
+        if (isNative()) {
+            (bool sent,) = payable(to).call{value: amount}("");
+            if (!sent) revert TransferFailed();
+            return;
+        }
         (bool ok, bytes memory data) = address(collateral).call(abi.encodeWithSelector(IERC20Min.transfer.selector, to, amount));
         if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) revert TransferFailed();
     }
 }
 
-/// @notice Creates and registers markets. The creator approves this factory for the deposit.
+/// @notice Creates and registers markets. Native (collateral 0): the deposit is msg.value.
+/// Token: the creator approves this factory for the deposit.
 contract DominoMarketFactory {
     IERC20Min public immutable collateral;
     address[] public markets;
@@ -478,7 +507,7 @@ contract DominoMarketFactory {
         return markets.length;
     }
 
-    function create(CreateParams calldata p) external returns (address market) {
+    function create(CreateParams calldata p) external payable returns (address market) {
         DominoMarket m = new DominoMarket(
             DominoMarket.Params({
                 collateral: address(collateral),
@@ -495,9 +524,15 @@ contract DominoMarketFactory {
         );
         uint256 required = m.lossBound();
         if (p.deposit < required) revert DepositTooSmall(p.deposit, required);
-        (bool ok, bytes memory data) = address(collateral).call(abi.encodeWithSelector(IERC20Min.transferFrom.selector, msg.sender, address(m), p.deposit));
-        if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) revert TransferFailed();
-        m.activate();
+        if (address(collateral) == address(0)) {
+            if (msg.value != p.deposit) revert TransferFailed();
+            m.activate{value: msg.value}();
+        } else {
+            if (msg.value != 0) revert TransferFailed();
+            (bool ok, bytes memory data) = address(collateral).call(abi.encodeWithSelector(IERC20Min.transferFrom.selector, msg.sender, address(m), p.deposit));
+            if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) revert TransferFailed();
+            m.activate();
+        }
         market = address(m);
         markets.push(market);
         emit MarketCreated(market, msg.sender, p.chainId, p.specHash, p.nodeCount, p.resolver, p.b, p.deposit);

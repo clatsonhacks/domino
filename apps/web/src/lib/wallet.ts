@@ -104,11 +104,12 @@ export function watchWallet(): () => void {
 
 export const disconnectWallet = () => useWallet.getState().set({ address: null });
 
-type Prepared = { network: string; transactions: { to: Address; data: Hex; what: string }[] };
+/** `value` (optional) is HBAR in weibars, hex: buys pay with the call. */
+type Prepared = { network: string; transactions: { to: Address; data: Hex; value?: Hex; what: string }[] };
 
 /**
  * Ask the API for the unsigned transactions of a `prepare_*` tool and send each from the wallet,
- * waiting for every receipt. `onStep` reports progress ("approve 5.1 tUSDC", "buy 5 shares").
+ * waiting for every receipt. `onStep` reports progress ("buy 5 shares for up to 2.6 HBAR").
  */
 export async function signPrepared(tool: string, input: unknown, onStep?: (what: string) => void): Promise<Hex[]> {
   const eth = provider();
@@ -125,18 +126,18 @@ export async function signPrepared(tool: string, input: unknown, onStep?: (what:
   const hashes: Hex[] = [];
   for (const tx of r.result.transactions) {
     onStep?.(tx.what);
-    // Estimate here (after the previous step is mined, so a buy sees its approval), with a margin:
+    // Estimate with a margin:
     // Hedera bills at least 80% of the gas limit, so it is kept close to what the call needs.
     let gas: bigint;
     try {
-      gas = ((await pub.estimateGas({ account, to: tx.to, data: tx.data })) * 13n) / 10n;
+      gas = ((await pub.estimateGas({ account, to: tx.to, data: tx.data, value: tx.value ? BigInt(tx.value) : undefined })) * 13n) / 10n;
     } catch {
       gas = 800_000n;
     }
     let hash: Hex;
     try {
       // straight to the wallet: no library-side filling, so MetaMask sees one plain request
-      hash = (await eth.request({ method: "eth_sendTransaction", params: [{ from: account, to: tx.to, data: tx.data, gas: `0x${gas.toString(16)}` }] } as never)) as Hex;
+      hash = (await eth.request({ method: "eth_sendTransaction", params: [{ from: account, to: tx.to, data: tx.data, gas: `0x${gas.toString(16)}`, ...(tx.value ? { value: tx.value } : {}) }] } as never)) as Hex;
     } catch (e) {
       const err = e as { code?: number; message?: string };
       if (err.code === 4001) throw new Error("you rejected it in MetaMask");
@@ -151,9 +152,9 @@ export async function signPrepared(tool: string, input: unknown, onStep?: (what:
 
 export const hbarBalance = (a: Address) => pub.getBalance({ address: a });
 
-export type WalletInfo = Pick<AccountInfo, "address" | "tUSDC" | "positions"> & { hbar: number };
+export type WalletInfo = Pick<AccountInfo, "address" | "positions"> & { hbar: number };
 
-/** The connected wallet's tUSDC, HBAR (for gas) and positions in every Hedera market. */
+/** The connected wallet's HBAR (what markets pay in, and gas) and its positions in every Hedera market. */
 export function useWalletInfo() {
   const address = useWallet((s) => s.address);
   return useQuery<WalletInfo>({
@@ -161,6 +162,7 @@ export function useWalletInfo() {
     enabled: !!address,
     refetchInterval: 15_000,
     queryFn: async () => {
+      // balance straight from the RPC (full precision), positions from the API
       const [r, hbar] = await Promise.all([callAgentTool<Omit<WalletInfo, "hbar">>("wallet", { address }, null), hbarBalance(address!)]);
       if (!r.ok) throw new Error(r.error);
       return { ...r.result, hbar: Number(hbar) / 1e18 };

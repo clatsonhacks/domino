@@ -17,7 +17,7 @@ export interface Msg {
   error?: boolean;
 }
 
-export const WRITE_TOOLS = new Set(["buy", "sell", "redeem", "launch_market", "set_rule", "cancel_rule", "get_test_tokens"]);
+export const WRITE_TOOLS = new Set(["buy", "sell", "redeem", "launch_market", "set_rule", "cancel_rule"]);
 
 /** One conversation with the Domino agent (same tools as MCP, same account limits). */
 export function useAgentChat(mode?: "create", onSteps?: (steps: Step[]) => void) {

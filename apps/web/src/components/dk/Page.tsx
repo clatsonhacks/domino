@@ -79,7 +79,7 @@ export function Footer() {
           <Link href="/agents">Forecasters</Link>
           <Link href="/treasury">Treasury</Link>
         </span>
-        <span>tUSDC is a test token with no value</span>
+        <span>paid in testnet HBAR, which has no value</span>
       </div>
     </footer>
   );

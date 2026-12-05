@@ -20,7 +20,7 @@ Status as of 2026-12-05. The concept and the reasoning are in [PLAN.md §5](PLAN
 ## Decisions that differ from PLAN.md
 
 - **Markets run on Hedera** (Hedera testnet EVM, chain 296), next to the agents, forecasts and resolutions. The contracts are plain EVM with the compiler pinned to Cancun, and the collateral is a plain ERC-20, so no HTS token association is needed. The first deployment, on Base Sepolia next to the Bloxchain treasury, stays live, and the relay serves both networks.
-- **Collateral is `tUSDC`, a public test token.** `faucet()` gives anyone 1,000 a day, so judges can trade without an external faucet. It has no value.
+- **Markets pay in native HBAR.** The factory's collateral is `address(0)`: buys send HBAR with the call (`msg.value`, any excess comes straight back), and sells, winnings, refunds and fees are paid in HBAR. Inside the EVM amounts are tinybars, so 1 share = 1e8 tinybars = 1 HBAR (JSON-RPC values are weibars, tinybars × 1e10). No token, no approval step, no faucet: testnet HBAR comes from the Hedera faucet. The first markets used a test token, tUSDC; they stay on-chain as history on the earlier factory.
 - **No conditional bets in v1; compound events instead.** An event is any AND/OR/NOT combination of node outcomes. Because they are all priced by one maker, a conditional exposure can be built from compound events. A one-click "A given B" ticket comes later.
 - **v1 trust: one resolver address, no challenge window.** The resolver key is separate from the market creator. A governed resolver with a challenge window is step 6.
 
@@ -50,8 +50,8 @@ Live on **Hedera testnet** (home):
 
 | What | Address |
 |---|---|
-| Test token `tUSDC` | [`0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9`](https://hashscan.io/testnet/contract/0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9) |
-| `DominoMarketFactory` | [`0x29b54b1ca284a5066d0c3bb1617027b7af5dec12`](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
+| `DominoMarketFactory`, native HBAR | [`0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f`](https://hashscan.io/testnet/contract/0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f) |
+| Earlier factory, test token tUSDC (history) | [`0x29b54b1ca284a5066d0c3bb1617027b7af5dec12`](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
 | Market resolver (relay key; funded with 10 HBAR) | `0x096a04e9711E8D8762fe16bBE8c8807788fbb360` |
 | Market on the BTC → ETH chain for 14:00 UTC, opened at the agents' consensus | [`0x025bd2bB3A2B3258567b1020600ce040B488D8fE`](https://hashscan.io/testnet/contract/0x025bd2bB3A2B3258567b1020600ce040B488D8fE) |
 | First trade on it: 3 shares of "ETH up" moved ETH up from 10.6% to 17.8% and BTC up from 13.5% to 15.9% (the paths are linked) | [tx](https://hashscan.io/testnet/transaction/0x1c81a00a7154ea6ab3c8819fd0edcfb959e4373c15404e4906c13a5caf446993) |
@@ -122,15 +122,15 @@ The first Base market resolved fully by itself: BTC up at 13:31 and ETH up at 14
 
 `packages/services/src/agent/` (`accounts.ts`, `tools.ts`, `runtime.ts`).
 
-**14 tools**, one definition each (name, description written for an LLM, input schema, read or write). The agent window and MCP will call exactly these.
+**16 tools** (14 at first; the wallet tools came with MetaMask trading), one definition each (name, description written for an LLM, input schema, read or write). The agent window and MCP will call exactly these.
 
 | Kind | Tools |
 |---|---|
-| Read | `list_markets`, `get_market`, `explain_market`, `draft_chain`, `get_account`, `quote`, `prepare_buy` (unsigned transactions for self-signing wallets) |
-| Write | `launch_market`, `get_test_tokens`, `buy`, `sell`, `redeem`, `set_rule`, `cancel_rule` |
+| Read | `list_markets`, `get_market`, `explain_market`, `draft_chain`, `get_account`, `quote`, `wallet`, and for self-signing wallets `prepare_buy` (one payable transaction), `prepare_sell`, `prepare_redeem` |
+| Write | `launch_market`, `buy`, `sell`, `redeem`, `set_rule`, `cancel_rule` |
 
 **Agent accounts:**
-- One Hedera EVM account per user, created with 3 HBAR for gas and 1,000 tUSDC.
+- One Hedera EVM account per user, created with 10 testnet HBAR from the operator (gas and trading money); the user tops it up by sending HBAR to it. Default limits: 10 HBAR a trade, 50 a day.
 - The user holds an API key that is shown once and stored only as a hash. Their public id is a prefix of that hash.
 - **Limits are checked before anything is sent:** per-trade cap, daily cap, an optional market allowlist, a kill switch, and launches per day.
 - Every write is logged to the market's chain topic as an HCS `action` message.

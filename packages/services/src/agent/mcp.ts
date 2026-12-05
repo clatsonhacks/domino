@@ -19,7 +19,7 @@ chain, so when an earlier event resolves, the later events reprice at once.
 
 - An "event" in buy / sell / quote / set_rule is an object of event ids to outcomes: {"eth_down": true}.
   Events you leave out can go either way. Get the ids from list_markets or get_market.
-- A share pays 1 tUSDC if the event happens. tUSDC is test money with no value (get_test_tokens gives 1,000 a day).
+- Markets pay in HBAR (Hedera testnet). A share pays 1 HBAR if the event happens; buys are paid in HBAR.
 - Probabilities are percentages. Quote before buying; explain_market shows what the AI forecasting agents expect.
 - Write tools act from the user's agent account and are refused when they break its limits (per-trade, per-day,
   allowed markets, kill switch); tell the user the reason when that happens. Confirm with the user before buying,

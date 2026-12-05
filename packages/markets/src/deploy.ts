@@ -1,7 +1,7 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createPublicClient, createWalletClient, http, type Address, type Chain, type Hex } from "viem";
+import { createPublicClient, createWalletClient, http, zeroAddress, type Address, type Chain, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { network as networkInfo, type MarketsNetwork } from "./networks.js";
 
@@ -19,7 +19,7 @@ export interface MarketsDeployment {
   collateralSymbol: string;
   factory: Address;
   deployer: Address;
-  txs: { collateral: Hex; factory: Hex };
+  txs: { collateral?: Hex; factory: Hex };
   deployedAt: string;
 }
 
@@ -50,7 +50,10 @@ export async function loadDeployments(): Promise<MarketsDeployment[]> {
   return out;
 }
 
-/** Deploy the test token and the market factory (forge build first). */
+/**
+ * Deploy the market factory (forge build first). Markets pay in the native coin (HBAR on
+ * Hedera): the factory's collateral is address(0), so there is no token to deploy or approve.
+ */
 export async function deployMarkets(opts: { privateKey: Hex; network?: MarketsNetwork; rpcUrl?: string; log?: (m: string) => void }): Promise<MarketsDeployment> {
   const net = networkInfo(opts.network);
   const chain: Chain = net.chain;
@@ -60,27 +63,21 @@ export async function deployMarkets(opts: { privateKey: Hex; network?: MarketsNe
   const pub = createPublicClient({ chain, transport });
   const wallet = createWalletClient({ account, chain, transport });
 
-  const token = await artifact("TestUSDC", "TestUSDC");
-  const tokenTx = await wallet.deployContract({ abi: token.abi as never, bytecode: token.bytecode, account, chain } as never);
-  const tokenRx = await pub.waitForTransactionReceipt({ hash: tokenTx });
-  if (tokenRx.status !== "success" || !tokenRx.contractAddress) throw new Error(`TestUSDC deploy failed: ${tokenTx}`);
-  log(`TestUSDC ${tokenRx.contractAddress} (${tokenTx})`);
-
   const fac = await artifact("DominoMarket", "DominoMarketFactory");
-  const facTx = await wallet.deployContract({ abi: fac.abi as never, bytecode: fac.bytecode, args: [tokenRx.contractAddress], account, chain } as never);
+  const facTx = await wallet.deployContract({ abi: fac.abi as never, bytecode: fac.bytecode, args: [zeroAddress], account, chain } as never);
   const facRx = await pub.waitForTransactionReceipt({ hash: facTx });
   if (facRx.status !== "success" || !facRx.contractAddress) throw new Error(`factory deploy failed: ${facTx}`);
-  log(`DominoMarketFactory ${facRx.contractAddress} (${facTx})`);
+  log(`DominoMarketFactory ${facRx.contractAddress} (${facTx}), native ${chain.nativeCurrency.symbol}`);
 
   const dep: MarketsDeployment = {
     key: net.id,
     network: chain.name,
     chainId: chain.id,
-    collateral: tokenRx.contractAddress,
-    collateralSymbol: "tUSDC",
+    collateral: zeroAddress,
+    collateralSymbol: chain.nativeCurrency.symbol,
     factory: facRx.contractAddress,
     deployer: account.address,
-    txs: { collateral: tokenTx, factory: facTx },
+    txs: { factory: facTx },
     deployedAt: new Date().toISOString(),
   };
   await mkdir(DEPLOYMENTS_DIR, { recursive: true });

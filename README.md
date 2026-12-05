@@ -107,8 +107,8 @@ Prediction markets on linked event chains, on **Hedera testnet**. One market mak
 
 | What | Link |
 |---|---|
-| Market factory (Hedera testnet) | [0x29b5…ec12](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
-| Test token `tUSDC` (anyone: `faucet()` gives 1,000 a day) | [0xd60e…a7c9](https://hashscan.io/testnet/contract/0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9) |
+| Market factory (Hedera testnet); every market pays in **native HBAR** | [0xbf4b…ad4f](https://hashscan.io/testnet/contract/0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f) |
+| Earlier factory, paid in the retired test token tUSDC (history only) | [0x29b5…ec12](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
 | Live market on a BTC → ETH chain | [0x025b…D8fE](https://hashscan.io/testnet/contract/0x025bd2bB3A2B3258567b1020600ce040B488D8fE) |
 
 Proven live: when BTC resolved up on HCS, the relay reported it to the market 36 seconds later and "ETH up" repriced from 7.9% to 21.9%, the agents' P(ETH up | BTC up), with no human step.
@@ -117,18 +117,18 @@ Proven live: when BTC resolved up on HCS, the relay reported it to the market 36
 M="node --env-file=.env packages/markets/dist/cli.js"
 $M list                                   # markets on Hedera testnet (MARKETS_NETWORK=base-sepolia for Base)
 $M status <market>                        # event prices and every path
-$M faucet                                 # 1,000 tUSDC
+$M balance                                # this key's HBAR (markets pay in HBAR; 1 share pays 1 HBAR)
 $M buy <market> eth_up 3                  # events: node ids, "!" negates, "," is AND
 $M create <chainId> --b 10                # market for a registered chain, opening at the agents' forecast
 ```
 
 ## Use Domino from Claude, ChatGPT or any MCP client
 
-The Domino agent's 14 tools (list, explain and draft markets; launch; quote, buy, sell, redeem; stop-loss and take-profit rules) are served over MCP. Write tools act from your **agent account**, a Hedera account with limits you set (per trade, per day, allowed markets, kill switch); every action is logged on HCS.
+The Domino agent's 16 tools (list, explain and draft markets; launch; quote, buy, sell, redeem; stop-loss and take-profit rules; unsigned transactions for your own wallet) are served over MCP. Write tools act from your **agent account**, a Hedera account with limits you set (per trade, per day, allowed markets, kill switch); every action is logged on HCS.
 
 ```bash
 D="node --env-file=.env packages/services/dist/cli.js"
-$D agent:create me          # agent account + API key (shown once), 3 HBAR for gas and 1,000 tUSDC
+$D agent:create me          # agent account + API key (shown once), 10 testnet HBAR to start
 $D mcp:http 8790            # Streamable HTTP at http://127.0.0.1:8790/mcp (Authorization: Bearer <key>)
 ```
 

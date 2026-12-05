@@ -11,9 +11,9 @@ import type { Address, Hex } from "viem";
  */
 
 export interface Limits {
-  /** Max collateral per trade, tUSDC base units (6 decimals). */
+  /** Max HBAR per trade, in tinybars (1 HBAR = 1e8). */
   perTradeUnits: string;
-  /** Max collateral spent per UTC day. */
+  /** Max HBAR spent per UTC day, in tinybars. */
   dailyUnits: string;
   /** If set, the agent may only trade these markets. */
   allowedMarkets?: string[];
@@ -50,11 +50,25 @@ export interface AgentAccount {
   usage: { day: string; spentUnits: string; launches: number };
   rules: Rule[];
   createdAt: string;
+  /** "tinybar" once amounts are HBAR base units (8 decimals); older accounts used 6-decimal HBAR. */
+  unit?: "tinybar";
+}
+
+/** Accounts from the HBAR era stored 6-decimal amounts: scale them to tinybars once. */
+function migrate(a: AgentAccount): AgentAccount {
+  if (a.unit === "tinybar") return a;
+  const x100 = (v: string) => (BigInt(v) * 100n).toString();
+  a.limits.perTradeUnits = x100(a.limits.perTradeUnits);
+  a.limits.dailyUnits = x100(a.limits.dailyUnits);
+  a.usage.spentUnits = x100(a.usage.spentUnits);
+  for (const r of a.rules) r.shares = x100(r.shares);
+  a.unit = "tinybar";
+  return a;
 }
 
 export const DEFAULT_LIMITS: Limits = {
-  perTradeUnits: "25000000",
-  dailyUnits: "100000000",
+  perTradeUnits: "1000000000", // 10 HBAR
+  dailyUnits: "5000000000", // 50 HBAR
   launchesPerDay: 2,
   killed: false,
 };
@@ -70,7 +84,9 @@ export class AccountStore {
 
   private async all(): Promise<Record<string, AgentAccount>> {
     try {
-      return JSON.parse(await readFile(this.file, "utf8")) as Record<string, AgentAccount>;
+      const all = JSON.parse(await readFile(this.file, "utf8")) as Record<string, AgentAccount>;
+      for (const a of Object.values(all)) migrate(a);
+      return all;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
       throw e;
@@ -100,6 +116,7 @@ export class AccountStore {
       usage: { day: today(), spentUnits: "0", launches: 0 },
       rules: [],
       createdAt: new Date().toISOString(),
+      unit: "tinybar",
     };
     const all = await this.all();
     all[account.userId] = account;
@@ -139,10 +156,10 @@ export function checkTrade(account: AgentAccount, market: string, costUnits: big
   if (l.killed) return "the kill switch is on for this account";
   if (l.allowedMarkets && !l.allowedMarkets.map((m) => m.toLowerCase()).includes(market.toLowerCase()))
     return "this market is not on the account's allowed list";
-  if (costUnits > BigInt(l.perTradeUnits)) return `cost ${fmt(costUnits)} tUSDC is over the per-trade limit of ${fmt(BigInt(l.perTradeUnits))}`;
+  if (costUnits > BigInt(l.perTradeUnits)) return `cost ${fmt(costUnits)} HBAR is over the per-trade limit of ${fmt(BigInt(l.perTradeUnits))}`;
   const after = BigInt(account.usage.spentUnits) + costUnits;
   if (after > BigInt(l.dailyUnits))
-    return `this would bring today's spending to ${fmt(after)} tUSDC, over the daily limit of ${fmt(BigInt(l.dailyUnits))}`;
+    return `this would bring today's spending to ${fmt(after)} HBAR, over the daily limit of ${fmt(BigInt(l.dailyUnits))}`;
   return undefined;
 }
 
@@ -163,4 +180,5 @@ function rollDay(account: AgentAccount, now: Date): void {
   if (account.usage.day !== d) account.usage = { day: d, spentUnits: "0", launches: 0 };
 }
 
-export const fmt = (units: bigint) => (Number(units) / 1e6).toFixed(2);
+/** Tinybars as HBAR, 2 decimals. */
+export const fmt = (units: bigint) => (Number(units) / 1e8).toFixed(2);

@@ -122,7 +122,7 @@ A validator agent reviewed the whole protocol. Everything critical and high is f
 | Base Sepolia wallets | Generated: owner, settler, approver, recovery, and 4 agent payees (`.env`, `.domino/wallets.json`); funded on Base Sepolia (owner bridged from Ethereum Sepolia) |
 | Treasury (Base Sepolia) | **Deployed.** Governed Account `0xd878…13A5`, PayoutVault `0x1BBc…eDb9`, roles and guard configured, 4 payees registered; on-chain rejections recorded (`BeforeReleaseTime`, `NoPermission`); requests #7 (allowed), #8 and #9 (vault rejections) queued behind the 24-hour timelock; vault funded with 20 USDC. See `docs/treasury.md`. |
 
-**Tests:** core 25, oracle 30, hedera 11, agents 17, markets 6, services 23, trader 94, treasury 31, web 30, Foundry 31. **298 in total, all passing.**
+**Tests:** core 25, oracle 30, hedera 11, agents 17, markets 6, services 24, trader 94, treasury 31, web 30, Foundry 39. **307 in total, all passing.**
 
 ---
 

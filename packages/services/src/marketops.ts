@@ -1,6 +1,6 @@
 import { draftChain, type ChainDraft, type TargetEvent } from "@domino/agents";
 import { parseChainSpec, type ChainSpec } from "@domino/core";
-import { loadDeployments, MarketsClient, network as networkInfo, nodeOrder, type MarketsDeployment, type MarketsNetwork, type MarketView } from "@domino/markets";
+import { loadDeployments, MarketsClient, network as networkInfo, nodeOrder, toUnits, type MarketsDeployment, type MarketsNetwork, type MarketView } from "@domino/markets";
 import type { PriceSource } from "@domino/oracle";
 import type { Address, Hex } from "viem";
 import type { Domino } from "./domino.js";
@@ -9,7 +9,7 @@ import type { ChainEntry, DataStore } from "./store.js";
 
 export interface MarketRequest {
   network: MarketsNetwork;
-  /** Liquidity parameter in tUSDC (whole units). */
+  /** Liquidity parameter in HBAR (whole units); the deposit is about b x ln(1 / rarest path). */
   b: number;
   feeBps: number;
   requestedAt: string;
@@ -105,7 +105,7 @@ export async function createMarketOps(deps: {
           const r = await c.create({
             spec: entry.spec,
             forecast,
-            b: BigInt(Math.round(req.b * 1e6)),
+            b: toUnits(req.b),
             resolver: resolverAddress,
             feeRecipient: (process.env.MARKETS_FEE_RECIPIENT as Address | undefined) ?? c.account!.address,
             feeBps: req.feeBps,

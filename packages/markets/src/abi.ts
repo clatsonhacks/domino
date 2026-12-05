@@ -4,7 +4,7 @@ export const factoryAbi = parseAbi([
   "function collateral() view returns (address)",
   "function marketCount() view returns (uint256)",
   "function markets(uint256) view returns (address)",
-  "function create((address resolver, address feeRecipient, uint8 nodeCount, uint16 feeBps, uint256 b, uint256 deposit, string chainId, bytes32 specHash, uint256[] openingProbs) p) returns (address market)",
+  "function create((address resolver, address feeRecipient, uint8 nodeCount, uint16 feeBps, uint256 b, uint256 deposit, string chainId, bytes32 specHash, uint256[] openingProbs) p) payable returns (address market)",
   "event MarketCreated(address indexed market, address indexed creator, string chainId, bytes32 specHash, uint8 nodeCount, address resolver, uint256 b, uint256 deposit)",
   "error DepositTooSmall(uint256 deposit, uint256 required)",
 ]);
@@ -35,7 +35,8 @@ export const marketAbi = parseAbi([
   "function quoteSell(uint64 e, uint256 amount) view returns (uint256 proceeds, uint256 fee)",
   "function shares(address user, uint8 state) view returns (uint256)",
   "function spent(address user) view returns (int256)",
-  "function buy(uint64 e, uint256 amount, uint256 maxCost) returns (uint256 total)",
+  "function buy(uint64 e, uint256 amount, uint256 maxCost) payable returns (uint256 total)",
+  "function isNative() view returns (bool)",
   "function sell(uint64 e, uint256 amount, uint256 minProceeds) returns (uint256 net)",
   "function resolveNode(uint8 node, bool happened)",
   "function cancel()",

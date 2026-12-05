@@ -10,6 +10,7 @@ import {
   type Hex,
   type PublicClient,
   type WalletClient,
+  zeroAddress,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { network as networkInfo, type MarketsNetwork } from "./networks.js";
@@ -20,6 +21,7 @@ export interface MarketsConfig {
   /** Defaults to hedera-testnet. */
   network?: MarketsNetwork;
   factory: Address;
+  /** address(0) = the native coin (HBAR on Hedera); otherwise an ERC-20. */
   collateral: Address;
   rpcUrl?: string;
   chain?: Chain;
@@ -47,6 +49,15 @@ export interface MarketView {
 }
 
 const SLIPPAGE_DEFAULT_BPS = 100;
+
+/**
+ * Collateral base units per share. Markets pay in native HBAR: inside the EVM amounts are tinybars
+ * (1 HBAR = 1e8), so 1 share = 1e8 = 1 HBAR. JSON-RPC values are weibars (tinybars x 1e10).
+ */
+export const DECIMALS = 8;
+export const UNIT = 10n ** BigInt(DECIMALS);
+export const WEIBAR_PER_TINYBAR = 10_000_000_000n;
+export const SYMBOL = "HBAR";
 
 /** Worst-case loss of the market maker, b * ln(S0 / w_min), in collateral units (rounded up). */
 export function lossBoundOf(openingProbs: bigint[], b: bigint): bigint {
@@ -82,28 +93,49 @@ export class MarketsClient {
     return { wallet: this.wallet, account: this.account };
   }
 
-  private async send(address: Address, abi: readonly unknown[], functionName: string, args: readonly unknown[]): Promise<Hex> {
+  /** True when the collateral is the native coin (HBAR), paid with msg.value. */
+  get native(): boolean {
+    return this.collateral.toLowerCase() === zeroAddress;
+  }
+
+  /** `value` in tinybars (base units); sent as weibars over JSON-RPC. */
+  private async send(address: Address, abi: readonly unknown[], functionName: string, args: readonly unknown[], value = 0n): Promise<Hex> {
     const { wallet, account } = this.need();
-    const { request } = await this.pub.simulateContract({ address, abi: abi as never, functionName: functionName as never, args: args as never, account });
+    const { request } = await this.pub.simulateContract({
+      address,
+      abi: abi as never,
+      functionName: functionName as never,
+      args: args as never,
+      account,
+      ...(value > 0n ? { value: value * WEIBAR_PER_TINYBAR } : {}),
+    } as never);
     const hash = await wallet.writeContract(request as never);
     const rx = await this.pub.waitForTransactionReceipt({ hash });
     if (rx.status !== "success") throw new Error(`${functionName} reverted: ${hash}`);
     return hash;
   }
 
+  /** Collateral balance in base units (tinybars for HBAR). */
   async balance(who: Address): Promise<bigint> {
+    if (this.native) return (await this.pub.getBalance({ address: who })) / WEIBAR_PER_TINYBAR;
     return (await this.pub.readContract({ address: this.collateral, abi: erc20Abi, functionName: "balanceOf", args: [who] })) as bigint;
   }
 
-  /** Claim the test token faucet (1,000 tUSDC a day) when this wallet is short. */
+  /** Make sure this wallet holds `amount` (base units). HBAR markets keep 1 HBAR spare for gas. */
   async ensureFunds(amount: bigint): Promise<void> {
     const { account } = this.need();
-    if ((await this.balance(account.address)) >= amount) return;
+    const have = await this.balance(account.address);
+    if (this.native) {
+      if (have < amount + UNIT) throw new Error(`not enough HBAR: need ${fromUnits(amount)} plus gas, have ${fromUnits(have)}`);
+      return;
+    }
+    if (have >= amount) return;
     await this.send(this.collateral, erc20Abi, "faucet", []);
     if ((await this.balance(account.address)) < amount) throw new Error("not enough collateral even after the faucet");
   }
 
   async ensureAllowance(spender: Address, amount: bigint): Promise<void> {
+    if (this.native) return; // HBAR is sent with the call; nothing to approve
     const { account } = this.need();
     const have = (await this.pub.readContract({ address: this.collateral, abi: erc20Abi, functionName: "allowance", args: [account.address, spender] })) as bigint;
     if (have >= amount) return;
@@ -125,7 +157,7 @@ export class MarketsClient {
   }): Promise<{ market: Address; hash: Hex; openingProbs: bigint[]; deposit: bigint; lossBound: bigint }> {
     const openingProbs = jointProbabilities(args.spec, args.forecast);
     const lossBound = lossBoundOf(openingProbs, args.b);
-    const deposit = args.deposit ?? lossBound + lossBound / 100n + 1_000_000n;
+    const deposit = args.deposit ?? lossBound + lossBound / 100n + UNIT / 100n;
     await this.ensureFunds(deposit);
     await this.ensureAllowance(this.factory, deposit);
     const hash = await this.send(this.factory, factoryAbi, "create", [
@@ -140,7 +172,7 @@ export class MarketsClient {
         specHash: `0x${sha256Hex(canonicalJson(args.spec))}` as Hex,
         openingProbs,
       },
-    ]);
+    ], this.native ? deposit : 0n);
     const rx = await this.pub.getTransactionReceipt({ hash });
     const logs = parseEventLogs({ abi: factoryAbi, logs: rx.logs, eventName: "MarketCreated" });
     const market = logs[0]?.args.market;
@@ -221,7 +253,7 @@ export class MarketsClient {
     const maxCost = quote.total + (quote.total * BigInt(slippageBps)) / 10_000n + 1n;
     await this.ensureFunds(maxCost);
     await this.ensureAllowance(market, maxCost);
-    const hash = await this.send(market, marketAbi, "buy", [mask, amount, maxCost]);
+    const hash = await this.send(market, marketAbi, "buy", [mask, amount, maxCost], this.native ? maxCost : 0n);
     return { hash, quote };
   }
 
@@ -267,6 +299,7 @@ export class MarketsClient {
   }
 }
 
-export const toUnits = (usdc: number): bigint => BigInt(Math.round(usdc * 1e6));
+/** Whole HBAR (or shares) to base units. */
+export const toUnits = (x: number): bigint => BigInt(Math.round(x * 1e8));
 export const fromWad = (x: bigint): number => Number((x * 10_000n) / WAD) / 10_000;
-export const fromUnits = (x: bigint): number => Number(x) / 1e6;
+export const fromUnits = (x: bigint): number => Number(x) / 1e8;

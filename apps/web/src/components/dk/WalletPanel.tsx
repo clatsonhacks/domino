@@ -11,7 +11,7 @@ const n = (s: string | undefined) => Number(s ?? 0);
 /** "a=yes, b=no" → { a: true, b: false }: the full path, which is exactly what the holding is. */
 const pathEvent = (path: string) => Object.fromEntries(path.split(", ").map((s) => s.split("=")).map(([k, v]) => [k!, v === "yes"]));
 
-/** Your own wallet on Hedera testnet: balance, test money, positions; sell and collect from the wallet. */
+/** Your own wallet on Hedera testnet: HBAR balance and positions; sell and collect from the wallet. */
 export function WalletPanel() {
   const address = useWallet((s) => s.address);
   const error = useWallet((s) => s.error);
@@ -41,7 +41,7 @@ export function WalletPanel() {
           <span className="dk-card__label">your wallet</span>
           <span className="dk-card__meta">metamask · hedera testnet</span>
         </div>
-        <p className="dk-card__body">Connect MetaMask to trade from your own address. Domino prepares each transaction; your wallet signs it. No account, no key handed over.</p>
+        <p className="dk-card__body">Connect MetaMask to trade from your own address, paying in HBAR. Domino prepares each transaction; your wallet signs it. No account, no key handed over.</p>
         {error && <p className="dk-warn">{error}</p>}
         <button className="dk-btn" onClick={() => void connectWallet()}>
           Connect MetaMask
@@ -49,7 +49,7 @@ export function WalletPanel() {
       </div>
     );
 
-  const noGas = data && data.hbar < 0.5;
+  const noGas = data && data.hbar < 1;
   return (
     <div className="dk-card">
       <div className="dk-card__head">
@@ -61,16 +61,12 @@ export function WalletPanel() {
         </span>
       </div>
       <div className="dk-kv">
-        <span>tUSDC (test money)</span>
-        <span>{data ? n(data.tUSDC).toFixed(2) : "…"}</span>
-      </div>
-      <div className="dk-kv">
-        <span>HBAR (for gas)</span>
+        <span>HBAR (testnet)</span>
         <span>{data ? data.hbar.toFixed(2) : "…"}</span>
       </div>
       {noGas && (
         <p className="dk-warn">
-          Your wallet needs a little testnet HBAR to pay gas. Get it free at the{" "}
+          Markets pay in HBAR. Get free testnet HBAR at the{" "}
           <a className="dk-link" href={HBAR_FAUCET} target="_blank" rel="noreferrer">
             Hedera faucet ↗
           </a>{" "}
@@ -78,9 +74,6 @@ export function WalletPanel() {
         </p>
       )}
       <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
-        <button className="dk-btn is-sm" disabled={!!busy || noGas} onClick={() => void run("faucet", "prepare_test_tokens", {}, "1,000 tUSDC claimed")}>
-          {busy === "faucet" ? "…" : "Get 1,000 tUSDC"}
-        </button>
         <button className="dk-btn is-ghost is-sm" onClick={disconnectWallet}>
           Disconnect
         </button>

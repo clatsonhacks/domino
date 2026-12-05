@@ -47,7 +47,7 @@ export default function MarketRow({ m }: { m: MarketListItem }) {
         <span className="dk-list__nums">
           <Num k="Chance, last event" v={headline} />
           <Num k="First event" v={((m.view.resolvedMask & 1) === 1 ? ((m.view.outcomeMask & 1) === 1 ? "happened" : "no") : `${probOf(m, 0).toFixed(0)}%`)} />
-          <Num k="Liquidity" v={`${(Number(m.view.b) / 1e6).toFixed(0)} tUSDC`} />
+          <Num k="Liquidity" v={`${(Number(m.view.b) / 1e8).toFixed(0)} HBAR`} />
           <Num k="Fee" v={`${m.view.feeBps / 100}%`} />
         </span>
       </Link>

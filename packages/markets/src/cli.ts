@@ -4,14 +4,14 @@ import { join } from "node:path";
 import type { ChainForecast, ChainSpec } from "@domino/core";
 import type { Address, Hex } from "viem";
 import { STATUS } from "./abi.js";
-import { fromUnits, fromWad, MarketsClient, toUnits } from "./client.js";
+import { fromUnits, fromWad, MarketsClient, SYMBOL as SYM, toUnits } from "./client.js";
 import { deployMarkets, loadDeployment } from "./deploy.js";
 import { network as networkInfo, type MarketsNetwork } from "./networks.js";
 import { describeState, eventMask, nodeOrder } from "./joint.js";
 
 const HELP = `markets <command>
 
-  deploy                                   deploy the test token and the market factory (OWNER_PRIVATE_KEY)
+  deploy                                   deploy the market factory (markets pay in native HBAR) (OWNER_PRIVATE_KEY)
   create <chainId> [--b 10] [--fee-bps 100] [--source consensus|baseline]
                                            create a market for a registered chain, opening at the agents' forecast
   list                                     markets created by the factory
@@ -19,9 +19,9 @@ const HELP = `markets <command>
   quote <buy|sell> <market> <event> <shares>
   buy <market> <event> <shares>            event = comma-separated node ids, "!" negates: eth_up,!btc_up
   sell <market> <event> <shares>
-  faucet                                   claim 1,000 tUSDC (once a day)
   resolve <market> <nodeId> <yes|no>       resolver only
   cancel <market>                          resolver only
+  balance                                  this key's HBAR
   redeem <market> | refund <market> | claim <market>
 
 Env: MARKETS_NETWORK (hedera-testnet, default | base-sepolia), MARKETS_KEY (default: the Hedera operator's ECDSA key
@@ -95,7 +95,7 @@ async function main() {
       const resolver = (env.MARKET_RESOLVER_ADDRESS ?? client.account?.address) as Address;
       const feeRecipient = (env.MARKETS_FEE_RECIPIENT ?? (net.id === "base-sepolia" ? env.BLOX_ACCOUNT_ADDRESS : undefined) ?? client.account?.address) as Address;
       const r = await client.create({ spec, forecast: f, b: toUnits(Number(flag(args, "b", "10"))), resolver, feeRecipient, feeBps: Number(flag(args, "fee-bps", "100")) });
-      console.log(`market ${r.market}  ${net.address(r.market)}\ntx ${net.tx(r.hash)}\nopening from the ${source} forecast; deposit ${fromUnits(r.deposit)} tUSDC (worst-case loss ${fromUnits(r.lossBound)})`);
+      console.log(`market ${r.market}  ${net.address(r.market)}\ntx ${net.tx(r.hash)}\nopening from the ${source} forecast; deposit ${fromUnits(r.deposit)} ${SYM} (worst-case loss ${fromUnits(r.lossBound)})`);
       break;
     }
     case "list":
@@ -125,10 +125,10 @@ async function main() {
       const shares = toUnits(Number(amt));
       if (side === "sell") {
         const q = await client.quoteSell(m, e, shares);
-        console.log(`sell ${amt} shares of [${ev}] returns ${fromUnits(q.net)} tUSDC (fee ${fromUnits(q.fee)})`);
+        console.log(`sell ${amt} shares of [${ev}] returns ${fromUnits(q.net)} ${SYM} (fee ${fromUnits(q.fee)})`);
       } else {
         const q = await client.quoteBuy(m, e, shares);
-        console.log(`buy ${amt} shares of [${ev}] costs ${fromUnits(q.total)} tUSDC (fee ${fromUnits(q.fee)}); pays ${amt} if it happens`);
+        console.log(`buy ${amt} shares of [${ev}] costs ${fromUnits(q.total)} ${SYM} (fee ${fromUnits(q.fee)}); pays ${amt} if it happens`);
       }
       break;
     }
@@ -141,9 +141,8 @@ async function main() {
       console.log(`${cmd} done: ${r.hash}`);
       break;
     }
-    case "faucet": {
-      await client.ensureFunds(10n ** 18n).catch(() => {});
-      console.log(`balance ${fromUnits(await client.balance(client.account!.address))} tUSDC`);
+    case "balance": {
+      console.log(`balance ${fromUnits(await client.balance(client.account!.address))} ${SYM}`);
       break;
     }
     case "resolve": {
