@@ -36,6 +36,8 @@ const Env = z.object({
   DOMINO_LLM: z.enum(["groq", "claude"]).optional(),
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().optional(),
+  /** "off" stops the daemon from queuing hourly BTC chains (saves LLM quota and Pyth calls). */
+  DOMINO_HOURLY: z.enum(["on", "off"]).optional(),
   /** Second leg of the hourly BTC chain the daemon keeps queued: HBAR needs a Pyth plan that includes it. */
   HOURLY_FOLLOWER: z.enum(["HBAR", "ETH", "SOL"]).optional(),
   /** Links an agent must be graded on before it is paid (default 8). */

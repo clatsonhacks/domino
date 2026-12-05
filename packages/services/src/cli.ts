@@ -86,7 +86,7 @@ async function main() {
         const interval = Number(args[0] ?? 30) * 1000;
         console.log(`daemon running every ${interval / 1000}s`);
         for (;;) {
-          await ensureHourly();
+          if (config.env.DOMINO_HOURLY !== "off") await ensureHourly();
           await domino.tick();
           if (rt.treasury) {
             try {

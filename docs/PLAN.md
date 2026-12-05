@@ -127,7 +127,7 @@ A validator agent reviewed the whole protocol. Everything critical and high is f
 
 | Item | What is left |
 |---|---|
-| FOMC chain run (Dec 9) | The daemon must be running by **Dec 9, 17:30 UTC** (forecast lead of 60 minutes before the 18:30 deadline). Pyth and Groq are ready; nothing else blocks it. The daemon has not been started yet. |
+| FOMC chain run (Dec 9) | The daemon must be running by **Dec 9, 17:30 UTC** (forecast lead of 60 minutes before the 18:30 deadline). Pyth and Groq are ready; nothing else blocks it. The daemon was started on 2026-12-05 (log: `.domino/logs/daemon.log`, hourly chains off via `DOMINO_HOURLY=off`); it idles until the forecast window opens. It stops if the machine sleeps or restarts, so it must be running on Dec 9. |
 | Evidence depth | Only ~7 history samples per node for multi-hour chains (weekend gaps, and asking Hermes for more than ~240 samples came back empty, probably a rate limit). Options: cache samples across runs, use shorter windows. |
 
 ## 4. Pending
