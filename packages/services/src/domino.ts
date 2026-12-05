@@ -10,7 +10,7 @@ import {
   type RoundOptions,
   type RoundResult,
 } from "@domino/agents";
-import { buildLedger, makeRegister, type AgentMessage, type ChainLedger, type GradeMessage, type PayoutMessage, type TopicRecord } from "@domino/hedera";
+import { buildLedger, makeRegister, type ActionMessage, type AgentMessage, type ChainLedger, type GradeMessage, type PayoutMessage, type TopicRecord } from "@domino/hedera";
 import type { Config, Signer } from "./config.js";
 import {
   DEFAULT_REWARD_RULES,
@@ -387,6 +387,17 @@ export class Domino {
       this.log(`[${chainId}] payout ${p.agentId} grade #${p.gradeSeq}: ${p.status}${p.evmTxHash ? ` ${p.evmTxHash}` : ""}`);
     }
     return fresh;
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  /** Log something an agent did for a user to the chain's topic (operator-paid). */
+  async postAction(chainId: string, msg: ActionMessage): Promise<number> {
+    const entry = await this.d.store.chain(chainId);
+    if (!entry) throw new Error(`unknown chain ${chainId}`);
+    const { sequenceNumber } = await this.d.hcs.submit(this.d.config.operator, entry.topicId, msg);
+    this.log(`[${chainId}] agent action ${msg.tool} for ${msg.user} at seq ${sequenceNumber}`);
+    return sequenceNumber;
   }
 
   // ------------------------------------------------------------------- tick

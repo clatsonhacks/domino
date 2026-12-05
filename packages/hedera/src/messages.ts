@@ -87,6 +87,24 @@ export interface PayoutMessage {
   detail?: string;
 }
 
+/**
+ * Something an agent did for a user (a trade, a redeem, a market launch, a rule firing), posted by
+ * the operator to the chain's topic so every action taken on someone's behalf is auditable.
+ */
+export interface ActionMessage {
+  type: "action";
+  /** Pseudonymous user id (hash of the user's key), never personal data. */
+  user: string;
+  tool: string;
+  chainId?: string;
+  network?: string;
+  market?: string;
+  summary: string;
+  txHash?: string;
+  /** Collateral moved, in base units (6 decimals). */
+  amountUnits?: string;
+}
+
 export type DominoMessage =
   | RegisterMessage
   | CommitMessage
@@ -95,7 +113,8 @@ export type DominoMessage =
   | GradeMessage
   | AgentMessage
   | TradeMessage
-  | PayoutMessage;
+  | PayoutMessage
+  | ActionMessage;
 
 export function specHash(spec: ChainSpec): string {
   return sha256Hex(canonicalJson(spec));

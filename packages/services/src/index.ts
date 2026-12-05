@@ -15,3 +15,6 @@ export * from "./simmarket.js";
 export * from "./simagents.js";
 export * from "./sim.js";
 export * from "./treasury-contract.js";
+export * from "./agent/accounts.js";
+export * from "./agent/tools.js";
+export * from "./agent/runtime.js";

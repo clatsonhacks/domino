@@ -5,6 +5,7 @@ import { loadConfig, type Config } from "./config.js";
 import { Domino, type PayoutRelay } from "./domino.js";
 import { HederaWriter, MirrorReader } from "./io.js";
 import { createMarketOps, type MarketOps } from "./marketops.js";
+import { createAgentRuntime, type AgentRuntime } from "./agent/runtime.js";
 import { DataStore } from "./store.js";
 import type { TreasuryStatusResponse } from "./treasury-contract.js";
 
@@ -16,6 +17,8 @@ export interface Runtime {
   pyth: PriceSource;
   /** Present when MARKET_RESOLVER_KEY is set and the markets are deployed: reports HCS resolutions to market contracts. */
   markets?: MarketOps;
+  /** The Domino agent: accounts with limits, tools, rules. Present when markets are. */
+  agent?: AgentRuntime;
   /** Present when BLOX_ACCOUNT_ADDRESS and PAYOUT_VAULT_ADDRESS are set. */
   treasury?: {
     status(): Promise<TreasuryStatusResponse>;
@@ -86,10 +89,12 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
     relay,
     log: opts.log ?? ((m) => console.log(`${new Date().toISOString()} ${m}`)),
   });
+  let agent: AgentRuntime | undefined;
   try {
     markets = await createMarketOps({ store, domino, pyth, log });
+    if (markets) agent = await createAgentRuntime({ ops: markets, store, domino, dataDir: config.env.DOMINO_DATA_DIR, log });
   } catch (e) {
     log(`markets disabled: ${(e as Error).message}`);
   }
-  return { config, store, domino, writer, pyth, treasury, markets };
+  return { config, store, domino, writer, pyth, treasury, markets, agent };
 }

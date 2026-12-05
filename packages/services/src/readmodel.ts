@@ -110,6 +110,8 @@ function summarize(r: TopicRecord): TimelineItem {
       return { ...base, agentId: m.agentId, summary: `payout for grade #${m.gradeSeq}: ${m.status}` };
     case "agent":
       return { ...base, agentId: m.agentId, summary: `agent ${m.agentId} registered` };
+    case "action":
+      return { ...base, summary: `agent action (${m.tool}) for user ${m.user.slice(0, 8)}: ${m.summary}` };
   }
 }
 

@@ -47,6 +47,16 @@ export const marketAbi = parseAbi([
   "event NodeResolved(uint8 indexed node, bool happened, uint64 aliveStates)",
   "event Settled(uint8 finalState)",
   "event Cancelled(uint256 refundScale)",
+  "error NotResolver()",
+  "error WrongStatus()",
+  "error BadParams()",
+  "error NoAliveStates()",
+  "error TradeTooLarge()",
+  "error Slippage()",
+  "error NotEnoughShares()",
+  "error WeightRange()",
+  "error NothingToClaim()",
+  "error TransferFailed()",
 ]);
 
 export const erc20Abi = parseAbi([

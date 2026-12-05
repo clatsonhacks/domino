@@ -12,8 +12,8 @@ Status as of 2026-12-05. The concept and the reasoning are in [PLAN.md §5](PLAN
 | 2 | TypeScript client, deployment, first live markets | **Done**: Hedera testnet is home; Base Sepolia keeps the first market |
 | 3 | Relay: Hedera resolutions into markets | **Done, proven live** on both networks |
 | 4 | Chain builder, launch flow, market API | **Done**, a live launch is running (see step 4) |
-| 5 | Agent toolset (one set of tools for the agent window and MCP) | Next |
-| 6 | MCP server (Claude, ChatGPT and other MCP clients) | Pending |
+| 5 | Agent toolset (one set of tools for the agent window and MCP) | **Done, proven live** (see step 5) |
+| 6 | MCP server (Claude, ChatGPT and other MCP clients) | Next |
 | 7 | Dashboard: agent window and market pages | Pending |
 | 8 | Hardening and submission | Pending |
 
@@ -118,21 +118,37 @@ Done when: the rehearsal market resolves both nodes from HCS tonight (windows en
 
 The first Base market resolved fully by itself: BTC up at 13:31 and ETH up at 14:05, so it settled.
 
-## Step 5: Agent toolset
+## Step 5: Agent toolset. DONE, proven live
 
-**Goal:** one set of tools that the agent window and MCP both call, so "what the agent can do" is defined once.
+`packages/services/src/agent/` (`accounts.ts`, `tools.ts`, `runtime.ts`).
 
-**Tools:**
-- **Read:** `list_markets`, `get_market` (event prices, paths, how each resolution repriced it), `explain_market` (the agents' forecasts and the chain's evidence).
-- **Create:** `draft_chain`, `launch_market`.
-- **Trade:** `quote`, `buy`, `sell`, `positions`, `redeem`, `refund`, `get_test_tokens`.
-- **Rules:** `set_rule` (stop-loss or take-profit on a position), run by the daemon.
+**14 tools**, one definition each (name, description written for an LLM, input schema, read or write). The agent window and MCP will call exactly these.
 
-**Who signs:**
-- **Agent account:** for each user, a Hedera agent account with hard limits (per-trade cap, daily cap, allowed markets, a kill switch), reusing the trader's guard. Every action is logged on HCS.
-- **Prepare-only mode:** for wallets that want to sign themselves, tools can instead return an unsigned transaction.
+| Kind | Tools |
+|---|---|
+| Read | `list_markets`, `get_market`, `explain_market`, `draft_chain`, `get_account`, `quote`, `prepare_buy` (unsigned transactions for self-signing wallets) |
+| Write | `launch_market`, `get_test_tokens`, `buy`, `sell`, `redeem`, `set_rule`, `cancel_rule` |
 
-**Done when:** each tool has a test, a limit breach is refused with a clear reason, and every executed action has an HCS log entry.
+**Agent accounts:**
+- One Hedera EVM account per user, created with 3 HBAR for gas and 1,000 tUSDC.
+- The user holds an API key that is shown once and stored only as a hash. Their public id is a prefix of that hash.
+- **Limits are checked before anything is sent:** per-trade cap, daily cap, an optional market allowlist, a kill switch, and launches per day.
+- Every write is logged to the market's chain topic as an HCS `action` message.
+- Contract errors come back in plain words (for example "too large for this market's liquidity in one go").
+
+**Rules:** stop-loss and take-profit run every daemon tick, selling what the user holds on the event's still-possible paths.
+
+**Tests:** 7 (limits, refusals send nothing, HCS logging, error messages, compound events, schemas).
+
+**Live run (2026-12-05, Hedera market `0x025b…D8fE`):**
+
+| Time (UTC) | Event |
+|---|---|
+| Setup | Demo agent account `0x7bCc…0d55` created and funded; it bought 4 "ETH up" shares (17.8% → 32.6%, 1.00 tUSDC), logged at HCS seq 14 |
+| Refusals | 90 shares (90.90 tUSDC) refused by the 25 tUSDC per-trade limit, with nothing sent; 200 shares refused as too large for the market |
+| 14:30:33 | BTC rose 3.1%, resolved on HCS |
+| 14:31:22 | The relay repriced the Hedera market |
+| 14:35:49 | The take-profit (ETH up ≥ 60%) fired at 67.6% and sold the 4 shares for 2.31 tUSDC, logged at HCS seq 15 |
 
 ## Step 6: MCP server
 

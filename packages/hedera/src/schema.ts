@@ -70,6 +70,18 @@ const Payout = z.object({
   detail: text(600).optional(),
 });
 
+const Action = z.object({
+  type: z.literal("action"),
+  user: z.string().regex(/^[0-9a-f]{8,64}$/),
+  tool: id,
+  chainId: id.optional(),
+  network: text(40).optional(),
+  market: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
+  summary: text(400),
+  txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  amountUnits: z.string().regex(/^\d{1,30}$/).optional(),
+});
+
 export const MESSAGE_SCHEMAS = {
   register: Register,
   commit: Commit,
@@ -79,6 +91,7 @@ export const MESSAGE_SCHEMAS = {
   agent: Agent,
   trade: Trade,
   payout: Payout,
+  action: Action,
 } as const;
 
 export type MessageType = keyof typeof MESSAGE_SCHEMAS;

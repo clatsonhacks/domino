@@ -26,6 +26,9 @@ const HELP = `domino <command>
   market:launch <draft.json|spec.json> [b] [network]
                              register the chain and request a market; the daemon opens it after the agents forecast
   markets                    list markets on every network
+  agent:create [label]       new agent account (limits, 3 HBAR gas, 1,000 tUSDC); prints its API key once
+  agent:tools                list the agent's tools and their input schemas
+  agent:tool <name> [json]   run a tool (DOMINO_AGENT_API_KEY selects the account)
   setup:wallets              generate Base Sepolia wallets (treasury roles + agent payees) into .env (offline)
   setup:hedera               create all Hedera testnet accounts from the operator and write keys (.env, .domino/)
 `;
@@ -109,6 +112,30 @@ async function main() {
         console.log(`${e.chainId} registered on topic ${e.topicId}; market requested on ${(e as { market?: { network: string } }).market?.network}. The daemon opens it once the agents have forecast (${config.env.FORECAST_LEAD_MIN} min before ${e.spec.commitDeadline}).`);
         break;
       }
+      case "agent:create": {
+        if (!rt.agent) throw new Error("markets are not deployed");
+        const { account, apiKey, funding } = await rt.agent.createAccount(args[0]);
+        console.log(`agent account ${account.userId}
+address ${account.address} (Hedera testnet)
+funding ${funding}
+API key (shown once, keep it secret): ${apiKey}`);
+        break;
+      }
+      case "agent:tools": {
+        const { toolSchemas } = await import("./agent/tools.js");
+        for (const t of toolSchemas()) console.log(`${t.write ? "write" : "read "}  ${t.name.padEnd(16)} ${t.description.slice(0, 110)}`);
+        break;
+      }
+      case "agent:tool": {
+        if (!rt.agent) throw new Error("markets are not deployed");
+        const { callTool } = await import("./agent/tools.js");
+        const key = process.env.DOMINO_AGENT_API_KEY;
+        const user = key ? await rt.agent.accounts.byApiKey(key) : undefined;
+        if (key && !user) throw new Error("DOMINO_AGENT_API_KEY does not match an agent account");
+        const r = await callTool(rt.agent.context(user), args[0] ?? "", args[1] ? JSON.parse(args[1]) : {});
+        console.log(JSON.stringify(r, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
+        break;
+      }
       case "markets":
         if (!rt.markets) throw new Error("markets are not deployed");
         for (const m of await rt.markets.list())
@@ -127,6 +154,7 @@ async function main() {
             try {
               await rt.markets.createPending();
               await rt.markets.relay();
+              await rt.agent?.runRules();
             } catch (e) {
               console.error(`markets relay: ${(e as Error).message}`);
             }

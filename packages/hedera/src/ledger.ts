@@ -157,6 +157,7 @@ export function buildLedger(
       case "agent":
       case "trade":
       case "payout":
+      case "action":
         break;
     }
   }

@@ -1,0 +1,468 @@
+import * as z from "zod/v4";
+import type { ActionMessage } from "@domino/hedera";
+import { eventMask, erc20Abi, marketAbi, type MarketView, type MarketsNetwork } from "@domino/markets";
+import { encodeFunctionData, type Address, type Hex } from "viem";
+import { checkLaunch, checkTrade, fmt, recordSpend, type AccountStore, type AgentAccount, type Rule } from "./accounts.js";
+import type { MarketListing, MarketOps } from "../marketops.js";
+import type { DataStore } from "../store.js";
+
+/**
+ * The Domino agent's tools. The agent window and the MCP server both call exactly these, so what
+ * the agent can do for a user is defined once. Writes run from the user's agent account, are checked
+ * against its limits first, and are logged to the market's HCS topic.
+ */
+
+export interface TradingPort {
+  view(market: Address): Promise<MarketView>;
+  eventPrice(market: Address, mask: bigint): Promise<bigint>;
+  quoteBuy(market: Address, mask: bigint, amount: bigint): Promise<{ cost: bigint; fee: bigint; total: bigint }>;
+  quoteSell(market: Address, mask: bigint, amount: bigint): Promise<{ proceeds: bigint; fee: bigint; net: bigint }>;
+  buy(market: Address, mask: bigint, amount: bigint, slippageBps?: number): Promise<{ hash: Hex; quote: { total: bigint } }>;
+  sell(market: Address, mask: bigint, amount: bigint, slippageBps?: number): Promise<{ hash: Hex; quote: { net: bigint } }>;
+  positions(market: Address, user: Address, nodeCount: number): Promise<{ state: number; shares: bigint }[]>;
+  balance(who: Address): Promise<bigint>;
+  ensureFunds(amount: bigint): Promise<void>;
+  redeem(market: Address): Promise<Hex>;
+  refund(market: Address): Promise<Hex>;
+}
+
+export interface ToolContext {
+  ops: Pick<MarketOps, "list" | "draft" | "launch">;
+  store: DataStore;
+  accounts: AccountStore;
+  /** The caller's agent account, when authenticated. */
+  user?: AgentAccount;
+  /** A client signing with the user's agent key. */
+  trading(user: AgentAccount, network: MarketsNetwork): TradingPort;
+  /** A read-only client. */
+  reader(network: MarketsNetwork): TradingPort;
+  collateral(network: MarketsNetwork): Address;
+  /** Log an action to a chain's HCS topic (operator-paid). */
+  postAction?(chainId: string, msg: ActionMessage): Promise<void>;
+  now?: () => Date;
+}
+
+export interface Tool {
+  name: string;
+  description: string;
+  input: z.ZodType;
+  write: boolean;
+  run(ctx: ToolContext, input: never): Promise<unknown>;
+}
+
+// ------------------------------------------------------------------ helpers
+
+const pct = (wad: bigint) => Math.round(Number((wad * 10_000n) / 10n ** 18n)) / 100;
+const units = (shares: number) => BigInt(Math.round(shares * 1e6));
+const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "a 0x market address");
+const eventInput = z
+  .record(z.string(), z.boolean())
+  .describe('Which outcomes you are betting on, by event id: {"eth_down": true} or {"btc_down": true, "eth_down": false}. Events you leave out can go either way.');
+
+class ToolError extends Error {}
+
+async function findMarket(ctx: ToolContext, market: string): Promise<MarketListing> {
+  const all = await ctx.ops.list();
+  const m = all.find((x) => x.address.toLowerCase() === market.toLowerCase());
+  if (!m) throw new ToolError(`unknown market ${market}; call list_markets`);
+  if (!m.chain) throw new ToolError(`market ${market} belongs to a chain this operator does not run`);
+  return m;
+}
+
+function maskOf(m: MarketListing, event: Record<string, boolean>): bigint {
+  const nodes = m.chain!.nodes;
+  const terms = Object.entries(event).map(([id, happened]) => {
+    const node = nodes.findIndex((n) => n.id === id);
+    if (node < 0) throw new ToolError(`unknown event "${id}" in this market; its events are ${nodes.map((n) => n.id).join(", ")}`);
+    return { node, happened };
+  });
+  if (terms.length === 0) throw new ToolError("name at least one event outcome");
+  return eventMask(nodes.length, terms);
+}
+
+function describeEvent(m: MarketListing, event: Record<string, boolean>): string {
+  return Object.entries(event)
+    .map(([id, h]) => `${m.chain!.nodes.find((n) => n.id === id)?.label ?? id}: ${h ? "yes" : "no"}`)
+    .join(" AND ");
+}
+
+function needUser(ctx: ToolContext): AgentAccount {
+  if (!ctx.user) throw new ToolError("this needs an agent account: connect with your Domino API key");
+  return ctx.user;
+}
+
+function summarize(m: MarketListing) {
+  const v = m.view;
+  return {
+    market: m.address,
+    network: m.network,
+    url: m.url,
+    chainId: v.chainId,
+    title: m.chain?.title,
+    status: v.status,
+    events: (m.chain?.nodes ?? []).map((n, i) => ({
+      id: n.id,
+      label: n.label,
+      probability: pct(v.nodePrices[i] ?? 0n),
+      resolved: ((v.resolvedMask >> i) & 1) === 1 ? (((v.outcomeMask >> i) & 1) === 1 ? "happened" : "did not happen") : null,
+    })),
+  };
+}
+
+async function log(ctx: ToolContext, m: MarketListing, user: AgentAccount, tool: string, summary: string, txHash?: Hex, amount?: bigint) {
+  if (!ctx.postAction || !m.chain) return;
+  try {
+    await ctx.postAction(m.chain.chainId, {
+      type: "action",
+      user: user.userId,
+      tool,
+      chainId: m.chain.chainId,
+      network: m.network,
+      market: m.address,
+      summary: summary.slice(0, 400),
+      txHash,
+      amountUnits: amount?.toString(),
+    });
+  } catch {
+    /* logging must never undo a trade that already happened */
+  }
+}
+
+// -------------------------------------------------------------------- tools
+
+export const TOOLS: Tool[] = [
+  {
+    name: "list_markets",
+    description: "List Domino prediction markets (chains of linked events) with each event's current probability and status.",
+    input: z.object({}),
+    write: false,
+    async run(ctx) {
+      return (await ctx.ops.list()).map(summarize);
+    },
+  },
+  {
+    name: "get_market",
+    description:
+      "One market in detail: each event's probability and outcome, the probability of every path through the chain, the liquidity, fee and the market maker's worst-case loss.",
+    input: z.object({ market: address }),
+    write: false,
+    async run(ctx, i: { market: string }) {
+      const m = await findMarket(ctx, i.market);
+      const v = m.view;
+      const nodes = m.chain!.nodes;
+      return {
+        ...summarize(m),
+        liquidity_b: fmt(v.b),
+        feePercent: v.feeBps / 100,
+        makerWorstCaseLoss: fmt(v.lossBound),
+        paths: v.statePrices
+          .map((p, s) => ({ s, p }))
+          .filter((x) => x.p > 0n)
+          .map(({ s, p }) => ({ path: nodes.map((n, k) => `${n.id}=${(s >> k) & 1 ? "yes" : "no"}`).join(", "), probability: pct(p) })),
+      };
+    },
+  },
+  {
+    name: "explain_market",
+    description:
+      "Why the market opened where it did: the AI agents' forecast for each link (P(event | previous happened) and P(event | it did not)), the statistical baseline, how much the agents disagree, and the critic's summary.",
+    input: z.object({ market: address }),
+    write: false,
+    async run(ctx, i: { market: string }) {
+      const m = await findMarket(ctx, i.market);
+      const round = await ctx.store.round(m.chain!.chainId);
+      if (!round) return { note: "the agents have not forecast this chain yet" };
+      const link = (f: typeof round.consensus) =>
+        f && {
+          first: { event: m.chain!.nodes[0]?.id, probability: Math.round(f.root.p * 1000) / 10 },
+          links: Object.entries(f.links).map(([id, l]) => ({
+            event: id,
+            ifPreviousHappened: Math.round(l.pGivenParent * 1000) / 10,
+            ifItDidNot: Math.round(l.pGivenNotParent * 1000) / 10,
+          })),
+        };
+      return {
+        consensus: link(round.consensus),
+        baseline: link(round.baseline),
+        disagreement: round.disagreement,
+        agents: round.agents.map((a) => ({ agent: a.agentId, abstained: a.abstained ?? null, summary: a.forecast?.rationale?.summary ?? null })),
+        critic: round.critique?.overall ?? null,
+      };
+    },
+  },
+  {
+    name: "draft_chain",
+    description:
+      "Propose the chain of earlier events that drives a target event, from price history, with the evidence for each link (how much the earlier event changes the odds, sample sizes, and whether that is statistically supported). Feeds: Crypto.BTC/USD, Crypto.ETH/USD, Crypto.SOL/USD, Metal.XAU/USD, FX.USD/JPY, FX.EUR/USD.",
+    input: z.object({
+      symbol: z.enum(["Crypto.BTC/USD", "Crypto.ETH/USD", "Crypto.SOL/USD", "Metal.XAU/USD", "FX.USD/JPY", "FX.EUR/USD"]),
+      direction: z.enum(["up", "down"]),
+      thresholdPct: z.number().positive().max(20),
+      start: z.string().describe("window start, ISO 8601 UTC on the hour, e.g. 2026-12-09T21:00:00Z"),
+      minutes: z.union([z.literal(30), z.literal(60), z.literal(120), z.literal(240)]).default(60),
+    }),
+    write: false,
+    async run(ctx, i: { symbol: never; direction: "up" | "down"; thresholdPct: number; start: string; minutes: number }) {
+      const d = await ctx.ops.draft(i);
+      return {
+        spec: d.spec,
+        chain: d.spec.title,
+        links: d.links.map((l) => ({
+          from: l.fromLabel,
+          to: l.toLabel,
+          ifFromHappened: Math.round(l.pGivenParent * 100),
+          otherwise: Math.round(l.pGivenNotParent * 100),
+          samples: [l.nParent, l.nNotParent],
+          z: Math.round(l.z * 10) / 10,
+          supported: l.supported,
+        })),
+        notes: d.notes,
+      };
+    },
+  },
+  {
+    name: "launch_market",
+    description:
+      "Register a drafted chain on Hedera and open a prediction market on it. The agents forecast the chain, then the market opens at their forecast. Pass the `spec` returned by draft_chain.",
+    input: z.object({ spec: z.record(z.string(), z.unknown()), liquidity: z.number().min(1).max(100).default(10) }),
+    write: true,
+    async run(ctx, i: { spec: unknown; liquidity: number }) {
+      const user = needUser(ctx);
+      const why = checkLaunch(user, ctx.now?.());
+      if (why) throw new ToolError(`refused: ${why}`);
+      const e = await ctx.ops.launch(i.spec, { b: i.liquidity, network: "hedera-testnet" });
+      user.usage.launches++;
+      await ctx.accounts.save(user);
+      return {
+        chainId: e.chainId,
+        topic: e.topicId,
+        topicUrl: `https://hashscan.io/testnet/topic/${e.topicId}`,
+        note: "the market opens automatically once the agents have forecast (up to an hour before the first event); then trade it with buy",
+      };
+    },
+  },
+  {
+    name: "get_account",
+    description: "Your agent account: address, tUSDC balance, limits, today's spending, rules, and your positions in every market.",
+    input: z.object({}),
+    write: false,
+    async run(ctx) {
+      const user = needUser(ctx);
+      const r = ctx.reader("hedera-testnet");
+      const positions = [];
+      for (const m of (await ctx.ops.list()).filter((x) => x.network === "hedera-testnet" && x.chain)) {
+        const ps = await r.positions(m.address, user.address, m.chain!.nodes.length);
+        if (ps.length === 0) continue;
+        positions.push({
+          market: m.address,
+          title: m.chain!.title,
+          status: m.view.status,
+          holdings: ps.map((p) => ({
+            path: m.chain!.nodes.map((n, k) => `${n.id}=${(p.state >> k) & 1 ? "yes" : "no"}`).join(", "),
+            shares: fmt(p.shares),
+            value: fmt((p.shares * (m.view.statePrices[p.state] ?? 0n)) / 10n ** 18n),
+          })),
+        });
+      }
+      return {
+        address: user.address,
+        network: user.network,
+        tUSDC: fmt(await r.balance(user.address)),
+        limits: { perTrade: fmt(BigInt(user.limits.perTradeUnits)), daily: fmt(BigInt(user.limits.dailyUnits)), killed: user.limits.killed, allowedMarkets: user.limits.allowedMarkets ?? "all" },
+        today: { spent: fmt(BigInt(user.usage.spentUnits)), launches: user.usage.launches },
+        rules: user.rules.filter((x) => !x.firedAt),
+        positions,
+      };
+    },
+  },
+  {
+    name: "get_test_tokens",
+    description: "Claim 1,000 tUSDC (test money, no value) into your agent account. Once a day.",
+    input: z.object({}),
+    write: true,
+    async run(ctx) {
+      const user = needUser(ctx);
+      const t = ctx.trading(user, "hedera-testnet");
+      const before = await t.balance(user.address);
+      await t.ensureFunds(before + 1n);
+      return { tUSDC: fmt(await t.balance(user.address)) };
+    },
+  },
+  {
+    name: "quote",
+    description: "Price of buying or selling shares of an event, and the probability before and after. A share pays 1 tUSDC if the event happens.",
+    input: z.object({ market: address, event: eventInput, side: z.enum(["buy", "sell"]), shares: z.number().positive() }),
+    write: false,
+    async run(ctx, i: { market: string; event: Record<string, boolean>; side: "buy" | "sell"; shares: number }) {
+      const m = await findMarket(ctx, i.market);
+      const r = ctx.reader(m.network);
+      const mask = maskOf(m, i.event);
+      const before = await r.eventPrice(m.address, mask);
+      if (i.side === "buy") {
+        const q = await r.quoteBuy(m.address, mask, units(i.shares));
+        return { event: describeEvent(m, i.event), probabilityNow: pct(before), cost: fmt(q.total), fee: fmt(q.fee), payoutIfItHappens: i.shares };
+      }
+      const q = await r.quoteSell(m.address, mask, units(i.shares));
+      return { event: describeEvent(m, i.event), probabilityNow: pct(before), proceeds: fmt(q.net), fee: fmt(q.fee) };
+    },
+  },
+  {
+    name: "buy",
+    description: "Buy shares of an event from your agent account, within your limits. Each share pays 1 tUSDC if the event happens.",
+    input: z.object({ market: address, event: eventInput, shares: z.number().positive().max(1000) }),
+    write: true,
+    async run(ctx, i: { market: string; event: Record<string, boolean>; shares: number }) {
+      const user = needUser(ctx);
+      const m = await findMarket(ctx, i.market);
+      if (m.network !== "hedera-testnet") throw new ToolError("agent accounts trade Hedera markets only");
+      const t = ctx.trading(user, m.network);
+      const mask = maskOf(m, i.event);
+      const q = await t.quoteBuy(m.address, mask, units(i.shares));
+      const why = checkTrade(user, m.address, q.total, ctx.now?.());
+      if (why) throw new ToolError(`refused: ${why}`);
+      const before = await t.eventPrice(m.address, mask);
+      const r = await t.buy(m.address, mask, units(i.shares));
+      recordSpend(user, q.total, ctx.now?.());
+      await ctx.accounts.save(user);
+      const after = await t.eventPrice(m.address, mask);
+      const summary = `bought ${i.shares} shares of [${describeEvent(m, i.event)}] for ${fmt(q.total)} tUSDC; probability ${pct(before)}% -> ${pct(after)}%`;
+      await log(ctx, m, user, "buy", summary, r.hash, q.total);
+      return { done: summary, tx: r.hash };
+    },
+  },
+  {
+    name: "sell",
+    description: "Sell shares of an event you hold, from your agent account.",
+    input: z.object({ market: address, event: eventInput, shares: z.number().positive() }),
+    write: true,
+    async run(ctx, i: { market: string; event: Record<string, boolean>; shares: number }) {
+      const user = needUser(ctx);
+      if (user.limits.killed) throw new ToolError("refused: the kill switch is on for this account");
+      const m = await findMarket(ctx, i.market);
+      const t = ctx.trading(user, m.network);
+      const mask = maskOf(m, i.event);
+      const r = await t.sell(m.address, mask, units(i.shares));
+      const summary = `sold ${i.shares} shares of [${describeEvent(m, i.event)}] for ${fmt(r.quote.net)} tUSDC`;
+      await log(ctx, m, user, "sell", summary, r.hash, r.quote.net);
+      return { done: summary, tx: r.hash };
+    },
+  },
+  {
+    name: "redeem",
+    description: "Collect winnings from a settled market (or a refund from a cancelled one).",
+    input: z.object({ market: address }),
+    write: true,
+    async run(ctx, i: { market: string }) {
+      const user = needUser(ctx);
+      const m = await findMarket(ctx, i.market);
+      const t = ctx.trading(user, m.network);
+      const before = await t.balance(user.address);
+      const hash = m.view.status === "Cancelled" ? await t.refund(m.address) : await t.redeem(m.address);
+      const got = (await t.balance(user.address)) - before;
+      const summary = `${m.view.status === "Cancelled" ? "refunded" : "redeemed"} ${fmt(got)} tUSDC`;
+      await log(ctx, m, user, "redeem", summary, hash, got);
+      return { done: summary, tx: hash };
+    },
+  },
+  {
+    name: "set_rule",
+    description:
+      "Have the agent sell automatically: a stop-loss sells when the event's probability falls to `price` or below; a take-profit sells when it rises to `price` or above. Checked every 30 seconds.",
+    input: z.object({ market: address, event: eventInput, kind: z.enum(["stop_loss", "take_profit"]), price: z.number().min(0.01).max(0.99), shares: z.number().positive() }),
+    write: true,
+    async run(ctx, i: { market: string; event: Record<string, boolean>; kind: Rule["kind"]; price: number; shares: number }) {
+      const user = needUser(ctx);
+      const m = await findMarket(ctx, i.market);
+      const rule: Rule = {
+        id: `r${Date.now().toString(36)}`,
+        market: m.address,
+        mask: maskOf(m, i.event).toString(),
+        event: i.event,
+        kind: i.kind,
+        price: i.price,
+        shares: units(i.shares).toString(),
+        createdAt: (ctx.now?.() ?? new Date()).toISOString(),
+      };
+      user.rules.push(rule);
+      await ctx.accounts.save(user);
+      return { rule: rule.id, will: `${i.kind === "stop_loss" ? "sell if" : "take profit when"} [${describeEvent(m, i.event)}] ${i.kind === "stop_loss" ? "≤" : "≥"} ${i.price * 100}%` };
+    },
+  },
+  {
+    name: "cancel_rule",
+    description: "Remove one of your automatic rules.",
+    input: z.object({ rule: z.string() }),
+    write: true,
+    async run(ctx, i: { rule: string }) {
+      const user = needUser(ctx);
+      const before = user.rules.length;
+      user.rules = user.rules.filter((r) => r.id !== i.rule);
+      await ctx.accounts.save(user);
+      return { removed: before - user.rules.length };
+    },
+  },
+  {
+    name: "prepare_buy",
+    description:
+      "For people who sign with their own wallet: the two transactions (approve tUSDC, then buy) to buy shares of an event, unsigned. Nothing is sent.",
+    input: z.object({ market: address, event: eventInput, shares: z.number().positive(), slippagePercent: z.number().min(0).max(20).default(1) }),
+    write: false,
+    async run(ctx, i: { market: string; event: Record<string, boolean>; shares: number; slippagePercent: number }) {
+      const m = await findMarket(ctx, i.market);
+      const mask = maskOf(m, i.event);
+      const q = await ctx.reader(m.network).quoteBuy(m.address, mask, units(i.shares));
+      const maxCost = q.total + (q.total * BigInt(Math.round(i.slippagePercent * 100))) / 10_000n + 1n;
+      return {
+        network: m.network,
+        quote: fmt(q.total),
+        transactions: [
+          { to: ctx.collateral(m.network), data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [m.address, maxCost] }), what: `approve ${fmt(maxCost)} tUSDC` },
+          { to: m.address, data: encodeFunctionData({ abi: marketAbi, functionName: "buy", args: [mask, units(i.shares), maxCost] }), what: `buy ${i.shares} shares` },
+        ],
+      };
+    },
+  },
+];
+
+export function toolByName(name: string): Tool | undefined {
+  return TOOLS.find((t) => t.name === name);
+}
+
+/** Plain-language reasons for the market contract's errors. */
+const CONTRACT_ERRORS: [RegExp, string][] = [
+  [/TradeTooLarge/, "that trade is too large for this market's liquidity in one go (at most 20 × its liquidity in shares); use fewer shares or split it"],
+  [/Slippage/, "the price moved before the trade landed; quote again and retry"],
+  [/NotEnoughShares/, "you do not hold that many shares of this event (on every path it covers)"],
+  [/NoAliveStates/, "that event can no longer happen in this market (an earlier event already ruled it out)"],
+  [/WrongStatus/, "the market is not open for that (it may be settled or cancelled)"],
+  [/NothingToClaim/, "there is nothing to collect here"],
+  [/WeightRange/, "the market cannot take a trade that large at these prices"],
+];
+
+export function explainError(message: string): string {
+  for (const [re, text] of CONTRACT_ERRORS) if (re.test(message)) return text;
+  return `failed: ${message.split("\n")[0]}`;
+}
+
+/** Validate input and run a tool. Errors a user should see come back as `{ error }`, not exceptions. */
+export async function callTool(ctx: ToolContext, name: string, input: unknown): Promise<{ ok: true; result: unknown } | { ok: false; error: string }> {
+  const tool = toolByName(name);
+  if (!tool) return { ok: false, error: `unknown tool ${name}` };
+  const parsed = tool.input.safeParse(input ?? {});
+  if (!parsed.success) return { ok: false, error: `bad input: ${parsed.error.issues.map((x) => `${x.path.join(".")} ${x.message}`).join("; ")}` };
+  try {
+    return { ok: true, result: await tool.run(ctx, parsed.data as never) };
+  } catch (e) {
+    const msg = (e as Error).message.split("\n")[0]!;
+    return { ok: false, error: e instanceof ToolError ? msg : explainError((e as Error).message) };
+  }
+}
+
+/** JSON Schema of every tool's input (for MCP and LLM tool use). */
+export function toolSchemas(): { name: string; description: string; inputSchema: Record<string, unknown>; write: boolean }[] {
+  return TOOLS.map((t) => {
+    const s = z.toJSONSchema(t.input, { target: "draft-7" }) as Record<string, unknown>;
+    delete s.$schema;
+    return { name: t.name, description: t.description, inputSchema: s, write: t.write };
+  });
+}
