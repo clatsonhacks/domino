@@ -13,8 +13,8 @@ Status as of 2026-12-05. The concept and the reasoning are in [PLAN.md §5](PLAN
 | 3 | Relay: Hedera resolutions into markets | **Done, proven live** on both networks |
 | 4 | Chain builder, launch flow, market API | **Done**, a live launch is running (see step 4) |
 | 5 | Agent toolset (one set of tools for the agent window and MCP) | **Done, proven live** (see step 5) |
-| 6 | MCP server (Claude, ChatGPT and other MCP clients) | Next |
-| 7 | Dashboard: agent window and market pages | Pending |
+| 6 | MCP server (Claude, ChatGPT and other MCP clients) | **Done**, tested live over HTTP and stdio; added to Claude Desktop |
+| 7 | Dashboard: agent window and market pages | Next |
 | 8 | Hardening and submission | Pending |
 
 ## Decisions that differ from PLAN.md
@@ -150,16 +150,22 @@ The first Base market resolved fully by itself: BTC up at 13:31 and ETH up at 14
 | 14:31:22 | The relay repriced the Hedera market |
 | 14:35:49 | The take-profit (ETH up ≥ 60%) fired at 67.6% and sold the 4 shares for 2.31 tUSDC, logged at HCS seq 15 |
 
-## Step 6: MCP server
+## Step 6: MCP server. DONE
 
-**Goal:** Claude, ChatGPT and any MCP client can use Domino's tools.
+`packages/services/src/agent/mcp.ts`: the 14 tools over MCP, with server instructions that explain markets, events and limits to the model, and annotations that mark read-only and destructive tools.
 
-**What it has to do:**
-- Expose the step 5 tools over MCP (stdio for local clients, Streamable HTTP for hosted ones).
-- Identify the user's agent account by an API key.
-- Writes are refused unless the key allows them.
+**Two ways to connect:**
+- **stdio:** `domino mcp`, for Claude Desktop and Claude Code on the same machine. The API key comes from `DOMINO_AGENT_API_KEY`, and logs go to stderr so stdout carries only the protocol.
+- **Streamable HTTP:** `domino mcp:http [port] [host]` serves `POST /mcp` (stateless; default `127.0.0.1:8790`). Send `Authorization: Bearer <Domino API key>`. A wrong key gets 401; with no key, only the read tools succeed.
 
-**Done when:** Claude can list markets, draft a chain, and buy within limits through the MCP server, with the HCS log showing each action.
+**Tested:**
+- 3 tests with the SDK's in-memory client.
+- Live over HTTP with a real MCP client: wrong key refused; 14 tools; both markets with their outcomes; the agent account; the agents' explanation of a market.
+- Live over stdio, started from outside the repo exactly as Claude Desktop starts it.
+
+**Claude Desktop:** the `domino` server is in `%APPDATA%\Claude\claude_desktop_config.json` (a backup of the previous file sits next to it). Restart Claude Desktop, then ask: "Using Domino, list the markets and explain the open one."
+
+**ChatGPT and other hosted clients:** these need the HTTP server at a public HTTPS address (a host or a tunnel). Not set up yet.
 
 ## Step 7: Dashboard: agent window and market pages
 

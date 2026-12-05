@@ -18,3 +18,4 @@ export * from "./treasury-contract.js";
 export * from "./agent/accounts.js";
 export * from "./agent/tools.js";
 export * from "./agent/runtime.js";
+export * from "./agent/mcp.js";

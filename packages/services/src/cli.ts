@@ -29,6 +29,8 @@ const HELP = `domino <command>
   agent:create [label]       new agent account (limits, 3 HBAR gas, 1,000 tUSDC); prints its API key once
   agent:tools                list the agent's tools and their input schemas
   agent:tool <name> [json]   run a tool (DOMINO_AGENT_API_KEY selects the account)
+  mcp                        MCP server on stdio (Claude Desktop / Claude Code); DOMINO_AGENT_API_KEY = your key
+  mcp:http [port] [host]     MCP server over Streamable HTTP at /mcp (default 127.0.0.1:8790); Bearer API key
   setup:wallets              generate Base Sepolia wallets (treasury roles + agent payees) into .env (offline)
   setup:hedera               create all Hedera testnet accounts from the operator and write keys (.env, .domino/)
 `;
@@ -40,7 +42,8 @@ async function main() {
   if (cmd === "setup:hedera") return void (await setupHedera());
   if (cmd === "sim") return void (await runSim({ port: args[0] ? Number(args[0]) : undefined }));
   const needsModel = cmd === "chain:forecast" || cmd === "daemon";
-  const rt = await createRuntime({ model: needsModel ? undefined : null });
+  const quiet = cmd === "mcp"; // stdio MCP: stdout carries the protocol, so log to stderr
+  const rt = await createRuntime({ model: needsModel ? undefined : null, log: quiet ? (m) => console.error(m) : undefined });
   const { domino, config, store } = rt;
   try {
     switch (cmd) {
@@ -136,6 +139,18 @@ API key (shown once, keep it secret): ${apiKey}`);
         console.log(JSON.stringify(r, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
         break;
       }
+      case "mcp": {
+        if (!rt.agent) throw new Error("markets are not deployed");
+        const { runMcpStdio } = await import("./agent/mcp.js");
+        await runMcpStdio(rt.agent, process.env.DOMINO_AGENT_API_KEY);
+        return; // keep serving
+      }
+      case "mcp:http": {
+        if (!rt.agent) throw new Error("markets are not deployed");
+        const { serveMcpHttp } = await import("./agent/mcp.js");
+        serveMcpHttp(rt.agent, { port: Number(args[0] ?? 8790), host: args[1], log: (m) => console.log(m) });
+        return; // keep serving
+      }
       case "markets":
         if (!rt.markets) throw new Error("markets are not deployed");
         for (const m of await rt.markets.list())
@@ -188,7 +203,7 @@ API key (shown once, keep it secret): ${apiKey}`);
         throw new Error(`unknown command ${cmd}\n\n${HELP}`);
     }
   } finally {
-    if (cmd !== "api" && cmd !== "daemon") rt.writer.close();
+    if (cmd !== "api" && cmd !== "daemon" && cmd !== "mcp" && cmd !== "mcp:http") rt.writer.close();
   }
 
   /** Keep the next two hourly chains registered so there is always one open for forecasts. */

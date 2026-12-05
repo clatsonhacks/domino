@@ -122,6 +122,34 @@ $M buy <market> eth_up 3                  # events: node ids, "!" negates, "," i
 $M create <chainId> --b 10                # market for a registered chain, opening at the agents' forecast
 ```
 
+## Use Domino from Claude, ChatGPT or any MCP client
+
+The Domino agent's 14 tools (list, explain and draft markets; launch; quote, buy, sell, redeem; stop-loss and take-profit rules) are served over MCP. Write tools act from your **agent account**, a Hedera account with limits you set (per trade, per day, allowed markets, kill switch); every action is logged on HCS.
+
+```bash
+D="node --env-file=.env packages/services/dist/cli.js"
+$D agent:create me          # agent account + API key (shown once), 3 HBAR for gas and 1,000 tUSDC
+$D mcp:http 8790            # Streamable HTTP at http://127.0.0.1:8790/mcp (Authorization: Bearer <key>)
+```
+
+Claude Code: `claude mcp add --transport http domino http://127.0.0.1:8790/mcp --header "Authorization: Bearer <key>"`
+
+Claude Desktop (stdio), in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "domino": {
+      "command": "C:\Program Files\nodejs\node.exe",
+      "args": ["--env-file=<repo>\.env", "<repo>\packages\services\dist\cli.js", "mcp"],
+      "env": { "DOMINO_AGENT_API_KEY": "<key>", "DOMINO_DATA_DIR": "<repo>\.domino" }
+    }
+  }
+}
+```
+
+Then ask: "Using Domino, list the markets, explain the open one, and buy 3 shares of ETH down if it is under 30%."
+
 ## Live on Base Sepolia (Bloxchain track)
 
 | What | Link |
