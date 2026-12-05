@@ -183,18 +183,20 @@ pnpm --filter @domino/treasury start approve-ready
 #  #M ... REJECTED on-chain by the vault: NotPayee(0x...)
 ```
 
-## Deployment record (fill in after bootstrap)
+## Deployment record (Base Sepolia, 2026-12-05)
 
 | What | Link |
 |---|---|
-| Governed Account | `https://sepolia.basescan.org/address/<BLOX_ACCOUNT_ADDRESS>` |
-| Mint tx (`cloneBloxDeterministic`) | `https://sepolia.basescan.org/tx/<hash>` |
-| PayoutVault | `https://sepolia.basescan.org/address/<PAYOUT_VAULT_ADDRESS>` |
-| Guard config batch | `https://sepolia.basescan.org/tx/<hash>` |
-| Role config batch | `https://sepolia.basescan.org/tx/<hash>` |
-| Payee registration | `https://sepolia.basescan.org/tx/<hash>` |
-| Allowed: request | `https://sepolia.basescan.org/tx/<hash>` |
-| Allowed: approval (COMPLETED, `Paid`) | `https://sepolia.basescan.org/tx/<hash>` |
-| Rejected: early approval (`BeforeReleaseTime`) | `https://sepolia.basescan.org/tx/<hash>` |
-| Rejected: no role (`NoPermission`) | `https://sepolia.basescan.org/tx/<hash>` |
-| Rejected: vault revert at approval (FAILED, `NotPayee`) | `https://sepolia.basescan.org/tx/<hash>` |
+| Governed Account (Bloxchain BasicAccount clone) | [0xd8784274dB61900b9b4ff24FEBFd9aF8dd6613A5](https://sepolia.basescan.org/address/0xd8784274dB61900b9b4ff24FEBFd9aF8dd6613A5) |
+| Mint tx (`cloneBloxDeterministic`) | [0x47d467ac…](https://sepolia.basescan.org/tx/0x47d467ac768bc20853a9c2061e68b18ee90fa533c4018af0a873ccffe0a4c791) |
+| PayoutVault | [0x1BBc2dB77f2f3DFCc7D66A35BdfBA332780cDeb9](https://sepolia.basescan.org/address/0x1BBc2dB77f2f3DFCc7D66A35BdfBA332780cDeb9) |
+| Vault deploy tx | [0x33940abd…](https://sepolia.basescan.org/tx/0x33940abd0d6adfd90c1e1033de038e102755aa0840f1d53d891104d26a5b74e1) |
+| Guard config batch | [0x9f11112c…](https://sepolia.basescan.org/tx/0x9f11112c10b8d486db300480d9223f5ba03e9706c4bbc3c93135ddf74229afd3) |
+| Role config batch | [0x5ab4e16c…](https://sepolia.basescan.org/tx/0x5ab4e16ce1e7d42f5a36dba68b2dac8b6d89ceb0f396572dfd3fde3123115af2) |
+| Payee registration (4 payees) | [0xfa8519a2…](https://sepolia.basescan.org/tx/0xfa8519a252915196aada1dd64f0a97da4e30058a7692b37eefdc5faa840c1792) · [0xe889abf0…](https://sepolia.basescan.org/tx/0xe889abf055abe53a5f08a45058449bc4ce96bd864980270984b84ed08adc4cac) · [0x81754310…](https://sepolia.basescan.org/tx/0x81754310c14d1c7f451501b48f9675b743781c11570575e65d082468216e31d3) · [0xf40e5796…](https://sepolia.basescan.org/tx/0xf40e579698c0f2f67105fe279d4fbe3e06a02eb0c688c962c8eabf08e14f8456) |
+| Allowed: request #7 (5 USDC to a registered payee, timelocked) | [0xdf343c5c…](https://sepolia.basescan.org/tx/0xdf343c5c317b43633115a17074cbddbee487984615e26ff4e566f97315e28bb7) |
+| Allowed: approval | After the release time, 2026-12-06 11:58 UTC; the daemon approves it. **The vault must hold USDC by then.** |
+| Rejected: early approval of #7 (`BeforeReleaseTime`) | [0xcda34f97…](https://sepolia.basescan.org/tx/0xcda34f979c128916f3b9bd2a1b14121aa36c550a90838a7f5df2c59f0c723993) |
+| Rejected: wrong role (`NoPermission`) | [0x3f9c876c…](https://sepolia.basescan.org/tx/0x3f9c876cb419c3c03d69502015c7376e3578e3c2d0720d1d15dfb2f235efe7c1) |
+| Pending rejection: unregistered payee, request #8 (vault will revert `NotPayee` at approval) | [0x8c8fffca…](https://sepolia.basescan.org/tx/0x8c8fffca9e752376dd46f6642e7486b6809d1028a86d956d9e6b591ddc07a267) |
+| Pending rejection: over the 50 USDC per-payout cap, request #9 (vault will revert at approval) | [0xa0aa067e…](https://sepolia.basescan.org/tx/0xa0aa067ec230298528591ff10497c8889519752993b4a018223e900e9052f80a) |

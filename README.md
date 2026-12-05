@@ -101,6 +101,17 @@ Before registering the CPI chain, set the `cpi_hot` threshold to the consensus e
 
 Pyth prices come straight from Hermes with the Pyth Pro key (real-time, with signed updates whose hash goes into the resolution evidence). The key reads BTC, ETH, SOL, gold, silver, EUR/USD and USD/JPY, but **not** HBAR, US rates or the dollar index, so chains use only readable feeds and `chain:register` refuses the rest. The first FOMC chain (topic 0.0.11744112, which used US 2Y, DXY and HBAR) was retired for that reason; the live one is USD/JPY → gold → BTC → ETH.
 
+## Live on Base Sepolia (Bloxchain track)
+
+| What | Link |
+|---|---|
+| Governed Account | [0xd8784274dB61900b9b4ff24FEBFd9aF8dd6613A5](https://sepolia.basescan.org/address/0xd8784274dB61900b9b4ff24FEBFd9aF8dd6613A5) |
+| PayoutVault (per-payout cap 50 USDC, 200 USDC a day, 4 registered payees) | [0x1BBc2dB77f2f3DFCc7D66A35BdfBA332780cDeb9](https://sepolia.basescan.org/address/0x1BBc2dB77f2f3DFCc7D66A35BdfBA332780cDeb9) |
+| Rejected on-chain: approve before the timelock ends (`BeforeReleaseTime`) | [0xcda34f97…](https://sepolia.basescan.org/tx/0xcda34f979c128916f3b9bd2a1b14121aa36c550a90838a7f5df2c59f0c723993) |
+| Rejected on-chain: request without the role (`NoPermission`) | [0x3f9c876c…](https://sepolia.basescan.org/tx/0x3f9c876cb419c3c03d69502015c7376e3578e3c2d0720d1d15dfb2f235efe7c1) |
+
+The full record, including the allowed payout (approved after its 24-hour timelock) and two more rejections, is in [docs/treasury.md](docs/treasury.md).
+
 ## Rules the code enforces
 
 HCS topics are open: anyone can submit anything. Nothing read from a topic is trusted until it passes these rules.

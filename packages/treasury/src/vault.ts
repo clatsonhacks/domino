@@ -11,6 +11,17 @@ import {
 
 /** ABI of contracts/src/PayoutVault.sol (hand-kept; `forge test` pins the gradeId encoding). */
 export const payoutVaultAbi = [
+  {
+    type: "constructor",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "token_", type: "address" },
+      { name: "owner_", type: "address" },
+      { name: "perPayoutCap_", type: "uint256" },
+      { name: "epochCap_", type: "uint256" },
+      { name: "epochLength_", type: "uint64" },
+    ],
+  },
   { type: "function", name: "token", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "owner", stateMutability: "view", inputs: [], outputs: [{ type: "address" }] },
   { type: "function", name: "perPayoutCap", stateMutability: "view", inputs: [], outputs: [{ type: "uint256" }] },
