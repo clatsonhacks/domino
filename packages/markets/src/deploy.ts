@@ -3,13 +3,16 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createPublicClient, createWalletClient, http, type Address, type Chain, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { baseSepolia } from "viem/chains";
+import { network as networkInfo, type MarketsNetwork } from "./networks.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(here, "../../../contracts/out");
-export const DEPLOYMENT_FILE = resolve(here, "../../../deployments/markets.base-sepolia.json");
+const DEPLOYMENTS_DIR = resolve(here, "../../../deployments");
+export const deploymentFile = (network: MarketsNetwork) => resolve(DEPLOYMENTS_DIR, `markets.${network}.json`);
 
 export interface MarketsDeployment {
+  /** Network key (hedera-testnet | base-sepolia). Older files only have the chain name. */
+  key?: MarketsNetwork;
   network: string;
   chainId: number;
   collateral: Address;
@@ -25,20 +28,35 @@ async function artifact(file: string, name: string): Promise<{ abi: unknown[]; b
   return { abi: j.abi, bytecode: j.bytecode.object };
 }
 
-export async function loadDeployment(path = DEPLOYMENT_FILE): Promise<MarketsDeployment> {
+export async function loadDeployment(network: MarketsNetwork = "hedera-testnet"): Promise<MarketsDeployment> {
+  const path = deploymentFile(network);
   try {
-    return JSON.parse(await readFile(path, "utf8")) as MarketsDeployment;
+    return { key: network, ...(JSON.parse(await readFile(path, "utf8")) as MarketsDeployment) };
   } catch {
-    throw new Error(`no deployment at ${path}; run \`markets deploy\` first`);
+    throw new Error(`no ${network} deployment at ${path}; run \`markets deploy\` first`);
   }
 }
 
+/** Every network with a deployment file. */
+export async function loadDeployments(): Promise<MarketsDeployment[]> {
+  const out: MarketsDeployment[] = [];
+  for (const n of ["hedera-testnet", "base-sepolia"] as MarketsNetwork[]) {
+    try {
+      out.push(await loadDeployment(n));
+    } catch {
+      /* not deployed there */
+    }
+  }
+  return out;
+}
+
 /** Deploy the test token and the market factory (forge build first). */
-export async function deployMarkets(opts: { privateKey: Hex; rpcUrl?: string; chain?: Chain; log?: (m: string) => void }): Promise<MarketsDeployment> {
-  const chain = opts.chain ?? baseSepolia;
+export async function deployMarkets(opts: { privateKey: Hex; network?: MarketsNetwork; rpcUrl?: string; log?: (m: string) => void }): Promise<MarketsDeployment> {
+  const net = networkInfo(opts.network);
+  const chain: Chain = net.chain;
   const log = opts.log ?? (() => {});
   const account = privateKeyToAccount(opts.privateKey);
-  const transport = http(opts.rpcUrl);
+  const transport = http(opts.rpcUrl ?? net.rpcUrl);
   const pub = createPublicClient({ chain, transport });
   const wallet = createWalletClient({ account, chain, transport });
 
@@ -55,6 +73,7 @@ export async function deployMarkets(opts: { privateKey: Hex; rpcUrl?: string; ch
   log(`DominoMarketFactory ${facRx.contractAddress} (${facTx})`);
 
   const dep: MarketsDeployment = {
+    key: net.id,
     network: chain.name,
     chainId: chain.id,
     collateral: tokenRx.contractAddress,
@@ -64,7 +83,7 @@ export async function deployMarkets(opts: { privateKey: Hex; rpcUrl?: string; ch
     txs: { collateral: tokenTx, factory: facTx },
     deployedAt: new Date().toISOString(),
   };
-  await mkdir(dirname(DEPLOYMENT_FILE), { recursive: true });
-  await writeFile(DEPLOYMENT_FILE, JSON.stringify(dep, null, 2) + "\n");
+  await mkdir(DEPLOYMENTS_DIR, { recursive: true });
+  await writeFile(deploymentFile(net.id), JSON.stringify(dep, null, 2) + "\n");
   return dep;
 }

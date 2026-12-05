@@ -12,11 +12,13 @@ import {
   type WalletClient,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { baseSepolia } from "viem/chains";
+import { network as networkInfo, type MarketsNetwork } from "./networks.js";
 import { erc20Abi, factoryAbi, marketAbi, STATUS, type MarketStatus } from "./abi.js";
 import { jointProbabilities, nodeOrder, WAD } from "./joint.js";
 
 export interface MarketsConfig {
+  /** Defaults to hedera-testnet. */
+  network?: MarketsNetwork;
   factory: Address;
   collateral: Address;
   rpcUrl?: string;
@@ -63,10 +65,11 @@ export class MarketsClient {
   private readonly chain: Chain;
 
   constructor(cfg: MarketsConfig) {
-    this.chain = cfg.chain ?? baseSepolia;
+    const net = networkInfo(cfg.network);
+    this.chain = cfg.chain ?? net.chain;
     this.factory = cfg.factory;
     this.collateral = cfg.collateral;
-    const transport = http(cfg.rpcUrl);
+    const transport = http(cfg.rpcUrl ?? net.rpcUrl);
     this.pub = createPublicClient({ chain: this.chain, transport }) as PublicClient;
     if (cfg.privateKey) {
       this.account = privateKeyToAccount(cfg.privateKey);

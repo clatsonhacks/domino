@@ -1,6 +1,6 @@
 import { ClaudeForecastModel, GroqForecastModel, type ForecastModel } from "@domino/agents";
 import { BlsClient, KalshiClient, PythClient, PythMcpClient, type PriceSource } from "@domino/oracle";
-import { loadDeployment, MarketsClient } from "@domino/markets";
+import { loadDeployments, MarketsClient } from "@domino/markets";
 import { openTreasury } from "@domino/treasury";
 import { loadConfig, type Config } from "./config.js";
 import { Domino, type PayoutRelay } from "./domino.js";
@@ -57,28 +57,40 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
   let markets: Runtime["markets"];
   const log = opts.log ?? ((m: string) => console.log(`${new Date().toISOString()} ${m}`));
   if (process.env.MARKET_RESOLVER_KEY) {
-    try {
-      const dep = await loadDeployment();
-      const client = new MarketsClient({
+    // One client per network with a deployment (Hedera testnet is home; Base Sepolia holds the first market).
+    const deployments = await loadDeployments();
+    const clients = deployments.map((dep) => ({
+      network: dep.key ?? "base-sepolia",
+      client: new MarketsClient({
+        network: dep.key ?? "base-sepolia",
         factory: dep.factory,
         collateral: dep.collateral,
-        rpcUrl: process.env.BASE_SEPOLIA_RPC_URL || undefined,
         privateKey: process.env.MARKET_RESOLVER_KEY as `0x${string}`,
-      });
+      }),
+    }));
+    if (clients.length > 0) {
       markets = {
         relay: async () => {
-          const d = domino;
-          return relayMarkets(client, {
-            async chain(chainId) {
-              if (!(await store.chain(chainId))) return undefined;
-              const { entry, ledger } = await d.ledger(chainId);
-              return { spec: entry.spec, ledger };
-            },
-          }, log);
+          const total: MarketRelayResult = { resolved: 0, cancelled: 0, skipped: 0, errors: 0 };
+          for (const { network, client } of clients) {
+            const r = await relayMarkets(
+              client,
+              {
+                async chain(chainId) {
+                  if (!(await store.chain(chainId))) return undefined;
+                  const { entry, ledger } = await domino.ledger(chainId);
+                  return { spec: entry.spec, ledger };
+                },
+              },
+              (m) => log(`[${network}] ${m}`),
+            );
+            for (const k of Object.keys(total) as (keyof MarketRelayResult)[]) total[k] += r[k];
+          }
+          return total;
         },
       };
-    } catch (e) {
-      log(`markets relay disabled: ${(e as Error).message}`);
+    } else {
+      log("markets relay disabled: no market deployments");
     }
   }
   const model =

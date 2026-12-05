@@ -101,6 +101,27 @@ Before registering the CPI chain, set the `cpi_hot` threshold to the consensus e
 
 Pyth prices come straight from Hermes with the Pyth Pro key (real-time, with signed updates whose hash goes into the resolution evidence). The key reads BTC, ETH, SOL, gold, silver, EUR/USD and USD/JPY, but **not** HBAR, US rates or the dollar index, so chains use only readable feeds and `chain:register` refuses the rest. The first FOMC chain (topic 0.0.11744112, which used US 2Y, DXY and HBAR) was retired for that reason; the live one is USD/JPY → gold → BTC → ETH.
 
+## Domino Markets (live)
+
+Prediction markets on linked event chains, on **Hedera testnet**. One market maker prices every path through a chain, so when an upstream event resolves, everything downstream reprices at once. Markets open at the AI agents' forecast and resolve themselves from the same HCS resolutions that grade the agents. Plan and status: [docs/MARKETS_PLAN.md](docs/MARKETS_PLAN.md).
+
+| What | Link |
+|---|---|
+| Market factory (Hedera testnet) | [0x29b5…ec12](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
+| Test token `tUSDC` (anyone: `faucet()` gives 1,000 a day) | [0xd60e…a7c9](https://hashscan.io/testnet/contract/0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9) |
+| Live market on a BTC → ETH chain | [0x025b…D8fE](https://hashscan.io/testnet/contract/0x025bd2bB3A2B3258567b1020600ce040B488D8fE) |
+
+Proven live: when BTC resolved up on HCS, the relay reported it to the market 36 seconds later and "ETH up" repriced from 7.9% to 21.9%, the agents' P(ETH up | BTC up), with no human step.
+
+```bash
+M="node --env-file=.env packages/markets/dist/cli.js"
+$M list                                   # markets on Hedera testnet (MARKETS_NETWORK=base-sepolia for Base)
+$M status <market>                        # event prices and every path
+$M faucet                                 # 1,000 tUSDC
+$M buy <market> eth_up 3                  # events: node ids, "!" negates, "," is AND
+$M create <chainId> --b 10                # market for a registered chain, opening at the agents' forecast
+```
+
 ## Live on Base Sepolia (Bloxchain track)
 
 | What | Link |

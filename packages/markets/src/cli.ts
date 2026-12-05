@@ -6,6 +6,7 @@ import type { Address, Hex } from "viem";
 import { STATUS } from "./abi.js";
 import { fromUnits, fromWad, MarketsClient, toUnits } from "./client.js";
 import { deployMarkets, loadDeployment } from "./deploy.js";
+import { network as networkInfo, type MarketsNetwork } from "./networks.js";
 import { describeState, eventMask, nodeOrder } from "./joint.js";
 
 const HELP = `markets <command>
@@ -23,7 +24,8 @@ const HELP = `markets <command>
   cancel <market>                          resolver only
   redeem <market> | refund <market> | claim <market>
 
-Env: MARKETS_KEY (default OWNER_PRIVATE_KEY), MARKET_RESOLVER_ADDRESS, BLOX_ACCOUNT_ADDRESS (fee recipient),
+Env: MARKETS_NETWORK (hedera-testnet, default | base-sepolia), MARKETS_KEY (default: the Hedera operator's ECDSA key
+on Hedera, OWNER_PRIVATE_KEY on Base), MARKET_RESOLVER_ADDRESS, MARKETS_FEE_RECIPIENT, HEDERA_EVM_RPC_URL,
 BASE_SEPOLIA_RPC_URL, DOMINO_DATA_DIR`;
 
 const env = process.env;
@@ -62,18 +64,19 @@ function flag(args: string[], name: string, fallback?: string): string | undefin
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (!cmd || cmd === "help" || cmd === "--help") return void console.log(HELP);
-  const key = (env.MARKETS_KEY ?? env.OWNER_PRIVATE_KEY) as Hex | undefined;
-  const rpcUrl = env.BASE_SEPOLIA_RPC_URL || undefined;
+  const net = networkInfo(env.MARKETS_NETWORK);
+  const hederaKey = env.HEDERA_OPERATOR_KEY && /^(0x)?[0-9a-fA-F]{64}$/.test(env.HEDERA_OPERATOR_KEY) ? `0x${env.HEDERA_OPERATOR_KEY.replace(/^0x/, "")}` : undefined;
+  const key = (env.MARKETS_KEY ?? (net.id === "hedera-testnet" ? hederaKey : env.OWNER_PRIVATE_KEY)) as Hex | undefined;
 
   if (cmd === "deploy") {
-    if (!key) throw new Error("set OWNER_PRIVATE_KEY");
-    const d = await deployMarkets({ privateKey: key, rpcUrl, log: (m) => console.log(m) });
-    console.log(`\nwrote deployments/markets.base-sepolia.json\nfactory ${d.factory}\ntoken   ${d.collateral}`);
+    if (!key) throw new Error(net.id === "hedera-testnet" ? "set HEDERA_OPERATOR_KEY (ECDSA, hex) or MARKETS_KEY" : "set OWNER_PRIVATE_KEY");
+    const d = await deployMarkets({ privateKey: key, network: net.id, log: (m) => console.log(m) });
+    console.log(`\nwrote deployments/markets.${net.id}.json\nfactory ${d.factory}  ${net.address(d.factory)}\ntoken   ${d.collateral}  ${net.address(d.collateral)}`);
     return;
   }
 
-  const dep = await loadDeployment();
-  const client = new MarketsClient({ factory: dep.factory, collateral: dep.collateral, rpcUrl, privateKey: key });
+  const dep = await loadDeployment(net.id as MarketsNetwork);
+  const client = new MarketsClient({ network: net.id, factory: dep.factory, collateral: dep.collateral, privateKey: key });
   const market = (i = 0) => {
     const m = args[i];
     if (!m) throw new Error("missing market address");
@@ -90,9 +93,9 @@ async function main() {
       const f = source === "baseline" ? baseline : forecast;
       if (!f) throw new Error(`no ${source} forecast for ${chainId} yet`);
       const resolver = (env.MARKET_RESOLVER_ADDRESS ?? client.account?.address) as Address;
-      const feeRecipient = (env.BLOX_ACCOUNT_ADDRESS ?? client.account?.address) as Address;
+      const feeRecipient = (env.MARKETS_FEE_RECIPIENT ?? (net.id === "base-sepolia" ? env.BLOX_ACCOUNT_ADDRESS : undefined) ?? client.account?.address) as Address;
       const r = await client.create({ spec, forecast: f, b: toUnits(Number(flag(args, "b", "10"))), resolver, feeRecipient, feeBps: Number(flag(args, "fee-bps", "100")) });
-      console.log(`market ${r.market}\ntx ${r.hash}\nopening from the ${source} forecast; deposit ${fromUnits(r.deposit)} tUSDC (worst-case loss ${fromUnits(r.lossBound)})`);
+      console.log(`market ${r.market}  ${net.address(r.market)}\ntx ${net.tx(r.hash)}\nopening from the ${source} forecast; deposit ${fromUnits(r.deposit)} tUSDC (worst-case loss ${fromUnits(r.lossBound)})`);
       break;
     }
     case "list":

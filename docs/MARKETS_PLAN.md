@@ -9,18 +9,18 @@ Status as of 2026-12-05. The concept and the reasoning are in [PLAN.md §5](PLAN
 | # | Step | State |
 |---|---|---|
 | 1 | Market contract (combinatorial LMSR) | **Done**, 29 contract tests |
-| 2 | TypeScript client, deploy, first live market | **Done** (on Base Sepolia) |
-| 3 | Relay: Hedera resolutions into markets | **Built and tested**; live proof pending (see below) |
+| 2 | TypeScript client, deploy, first live market | **Done**: **Hedera testnet is home**; Base Sepolia keeps the first market |
+| 3 | Relay: Hedera resolutions into markets | **Done, proven live** (see below) |
 | 4 | Chain builder and market API | Pending |
 | 5 | Dashboard: create, trade, positions | Pending |
 | 6 | Hardening and submission | Pending |
 
 ## Decisions that differ from PLAN.md
 
-- **Base Sepolia, not Hedera EVM.** Markets live on the same chain as the Bloxchain treasury, with standard ERC-20 collateral. Hedera EVM would need HTS token association and precompile handling for the collateral; that is extra risk for the time we have. HCS stays the source of truth for forecasts and resolutions; a relay carries them across. The contract is chain-agnostic and can be redeployed on Hedera later.
-- **Collateral is `tUSDC`, a public test token.** `faucet()` gives anyone 1,000 a day, so judges can trade without an external faucet. It has no value. Circle USDC would need faucet USDC for every creator and trader.
-- **No conditional bets in v1; compound events instead.** An event is any AND/OR/NOT combination of node outcomes ("ETH up AND BTC not up"). Because they are all priced by one maker, a conditional exposure can be built from compound events. A one-click "A given B" ticket comes later.
-- **v1 trust: one resolver address, no challenge window.** The resolver key is separate from the market creator. A governed account as resolver, with a challenge window, is step 6.
+- **Markets run on Hedera** (Hedera testnet EVM, chain 296), next to the agents, forecasts and resolutions. The contracts are plain EVM with the compiler pinned to Cancun, and the collateral is a plain ERC-20, so no HTS token association is needed. The first deployment, on Base Sepolia next to the Bloxchain treasury, stays live, and the relay serves both networks.
+- **Collateral is `tUSDC`, a public test token.** `faucet()` gives anyone 1,000 a day, so judges can trade without an external faucet. It has no value.
+- **No conditional bets in v1; compound events instead.** An event is any AND/OR/NOT combination of node outcomes. Because they are all priced by one maker, a conditional exposure can be built from compound events. A one-click "A given B" ticket comes later.
+- **v1 trust: one resolver address, no challenge window.** The resolver key is separate from the market creator. A governed resolver with a challenge window is step 6.
 
 ## Step 1: Market contract. DONE
 
@@ -44,28 +44,34 @@ Evidence it works:
 
 `packages/markets` (`@domino/markets`): `jointProbabilities` (forecast to opening prices, floored and normalised), event bitmaps, a typed client (`create`, `view`, `quote`, `buy`, `sell`, `resolveNode`, `cancel`, `redeem`, `refund`), a deployer and a CLI. 6 unit tests.
 
-Live on Base Sepolia:
+Live on **Hedera testnet** (home):
 
 | What | Address |
 |---|---|
-| Test token `tUSDC` | `0xf3d5cb41109d3d542b191e3303e11e7c5dcbb046` |
-| `DominoMarketFactory` | `0xfe5ebff7294764f5d6d7f4054a6f4d3cf20b06be` |
-| Market resolver (relay key) | `0x096a04e9711E8D8762fe16bBE8c8807788fbb360` |
-| First market: BTC → ETH rehearsal chain, opened at the agents' consensus | `0xB474E7BF5a5F3153B2E504DB05064653602FCFC2` |
+| Test token `tUSDC` | [`0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9`](https://hashscan.io/testnet/contract/0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9) |
+| `DominoMarketFactory` | [`0x29b54b1ca284a5066d0c3bb1617027b7af5dec12`](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
+| Market resolver (relay key; funded with 10 HBAR) | `0x096a04e9711E8D8762fe16bBE8c8807788fbb360` |
+| Market on the BTC → ETH chain for 14:00 UTC, opened at the agents' consensus | [`0x025bd2bB3A2B3258567b1020600ce040B488D8fE`](https://hashscan.io/testnet/contract/0x025bd2bB3A2B3258567b1020600ce040B488D8fE) |
+| First trade on it: 3 shares of "ETH up" moved ETH up from 10.6% to 17.8% and BTC up from 13.5% to 15.9% (the paths are linked) | [tx](https://hashscan.io/testnet/transaction/0x1c81a00a7154ea6ab3c8819fd0edcfb959e4373c15404e4906c13a5caf446993) |
 
-Opening prices matched the forecast: P(BTC up) 9.2%, P(ETH up) 7.9% = 9.2% × 22% + 90.8% × 6.4%.
+Also live on Base Sepolia (the first deployment):
+
+| What | Address |
+|---|---|
+| `tUSDC` / `DominoMarketFactory` | `0xf3d5cb41109d3d542b191e3303e11e7c5dcbb046` / `0xfe5ebff7294764f5d6d7f4054a6f4d3cf20b06be` |
+| Market on the 13:00 UTC rehearsal chain | [`0xB474E7BF5a5F3153B2E504DB05064653602FCFC2`](https://sepolia.basescan.org/address/0xB474E7BF5a5F3153B2E504DB05064653602FCFC2) |
+
+Opening prices matched the forecast both times (e.g. P(ETH up) 7.9% = 9.2% × 22% + 90.8% × 6.4% on the Base market).
 
 Still to do in this step:
 - Create the FOMC market on Dec 9, once the agents' round exists (the chain has no forecast before then).
 - Add the addresses and BaseScan links to the README.
 
-## Step 3: Relay, Hedera resolutions into markets. BUILT, live proof pending
+## Step 3: Relay, Hedera resolutions into markets. DONE, proven live
 
 `packages/services/src/marketrelay.ts`, wired into the daemon (`MARKET_RESOLVER_KEY` enables it). 6 tests with fakes cover ordering, idempotency, the invalid-node cancel, `needs_review` not cancelling, ignoring markets that are settled, foreign or built for a different spec, and one failing market not blocking another. The daemon was restarted with it at 12:43 UTC.
 
-Live proof: the rehearsal chain's first node ends at 13:30 UTC and the second at 14:00 UTC, so the relay should report both on market `0xB474…FCFC2` shortly after (Pyth grace plus the daemon's 30-second tick). Check with `node --env-file=.env packages/markets/dist/cli.js status 0xB474E7BF5a5F3153B2E504DB05064653602FCFC2`.
-
-Goal: a market resolves itself from the same HCS resolutions that grade the agents, with no manual step.
+**Live proof (2026-12-05):** on the 13:00 UTC rehearsal chain the resolver recorded on HCS at 13:30:52 that BTC rose ≥ 0.4% (the market had priced it at 9.2%). The relay reported it to market `0xB474…FCFC2` at 13:31:28 with no human step, and "ETH up" repriced from **7.9% to 21.9%**, exactly the agents' P(ETH up | BTC up). The relay now serves Hedera and Base markets from one daemon.
 
 What it has to do:
 1. On every daemon tick, list the factory's markets and match each to a chain in the local store by `chainId` (and check the market's `specHash` equals the chain's).
