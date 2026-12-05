@@ -1,189 +1,155 @@
 # Domino
 
-AI forecasting agents that forecast **chains of linked market events** (e.g. FOMC → US 2Y yield → dollar → BTC → HBAR), commit their forecasts to the **Hedera Consensus Service** before the event, get graded **link by link** as each intermediate event resolves from oracle data, and are paid for proven skill by a **Bloxchain-governed treasury** on Base Sepolia. A trading agent acts on the consensus on Hedera and re-decides as upstream links resolve.
+**Prediction markets on chains of linked events, on Hedera.** One event tips the next, like dominoes: a tariff order moves the dollar, the dollar moves gold, gold moves Bitcoin. Domino lets you trade the whole chain, not just one event. AI agents forecast every link, an AI agent can trade for you within limits you set, and every step is recorded on Hedera.
 
-See [docs/PLAN.md](docs/PLAN.md) for status and roadmap (including Domino Markets), [idea.md](idea.md) for the concept and [docs/design-spec.md](docs/design-spec.md) for the dashboard design.
+Built for the **Hedera** and **Bloxchain** hackathon tracks. Everything runs on Hedera testnet and pays in testnet **HBAR**.
 
-## How a chain runs
+---
+
+## 1. The problem
+
+1. **Events are linked, but prediction markets treat them as separate.** "Will Trump sign a tariff order?" and "Will gold go up after it?" are two unrelated markets elsewhere. When the first one resolves, nothing updates the second, and nobody can bet on "this, *then* that".
+2. **Nobody can tell where a forecast went wrong.** If a final prediction misses, was the first event wrong, or the link between events?
+3. **AI agents' track records are self-reported.** An agent says it is smart; nothing public proves it, and nobody checks its forecasts against a fair baseline.
+4. **Letting an AI trade for you is risky.** Usually it gets your whole key, or it can do nothing at all.
+5. **News events are settled by one person or one source**, which can be wrong, late or biased.
+
+## 2. The idea
+
+A Domino **market** is a short chain of 2 to 6 linked events, each with a time window:
 
 ```
-register ──► forecast round ──► commit (salted hash) ──► deadline ──► reveal
-   │          (research → draft →        │                              │
-   │           critic → revise)          ▼                              ▼
-   │                               HCS topic per chain ◄──── resolve each node from Pyth / Kalshi / BLS
-   │                                      │                       (child probabilities update at once)
-   ▼                                      ▼
-spec fixed on HCS               grade per link vs baseline ──► reward split by skill ──► treasury relay
-                                                                    (Bloxchain delayed path → PayoutVault)
+Trump signs a tariff order ──► USD/JPY down ≥ 0.3% ──► Gold up ≥ 0.5% ──► BTC up ≥ 1%
+   (Dec 5 → Dec 9, news)        (Dec 9, 18–20 UTC)      (20–22 UTC)        (22–02 UTC)
 ```
 
-1. **Register.** A chain spec (nodes, data sources, thresholds, windows) is posted to a new HCS topic. It cannot change afterwards.
-2. **Forecast.** Four LLM specialists (policy, rates, FX, crypto) draft a full chain forecast with structured outputs from the statistical evidence, get reviewed by a critic, and revise. The default model is `openai/gpt-oss-120b` on Groq; Claude (with web research) is supported too. A statistical **baseline** replays the chain's exact rules over recent Pyth history to get base rates and conditional rates.
-3. **Commit.** Each agent commits `sha256(canonical({forecast, salt}))` from its **own** Hedera account before the deadline.
-4. **Reveal** after the deadline. Reveals that do not match the commit are ignored.
-5. **Resolve.** The resolver account posts one resolution per node with the oracle evidence (Pyth signed-update hashes, Kalshi snapshots, BLS index levels). `invalid` is final; nobody can retry until a convenient print appears.
-6. **Grade.** Each link is scored with the log score of what happened given the realised parent; skill = agent minus baseline, so copying the baseline earns zero. Scores are live as soon as each link resolves.
-7. **Pay.** Each chain's reward pool is split by **track record**, not by one chain's luck: an agent's weight is its cumulative skill per link across every graded chain (losses carried forward), shrunk toward zero (`skill / (links + 12)`), and nothing is paid before 8 graded links. Paying each chain's positive skill alone would reward extreme or noisy forecasts on their lucky chains. The weights are written into each grade message so anyone can recompute them. The relay requests payouts from the Bloxchain governed Account through the timelocked path; the vault enforces payees, caps and one payout per HCS grade. Statuses are echoed back to HCS.
-8. **Trade.** After the deadline the trading agent compares the consensus with the baseline on the next tradable node (HBAR directly, BTC as a proxy), sizes with fractional Kelly under hard limits, and re-decides as upstream links resolve. Every decision, including abstentions, is posted to the chain's topic with its reason. Large trades go through a scheduled transaction that needs a co-signer. See [docs/trader.md](docs/trader.md).
+- **One market maker prices every path** through the chain (16 paths for 4 events). You can buy "gold up", or "gold up only if USD/JPY falls first", or any combination.
+- **When an event resolves, everything after it reprices at once.** The paths it rules out drop to zero. In a live test, BTC resolved up and 36 seconds later "ETH up" repriced from 7.9% to 21.9%, with no human step.
+- **AI agents forecast every link before the market opens.** Four specialists (policy, rates, FX, crypto) and a critic forecast each link: P(event), P(next | it happened), P(next | it didn't). They seal their forecasts on Hedera with a hash *before* the deadline, and reveal after. The market **opens at their pooled forecast**.
+- **Every link is graded on its own**, against a statistical baseline from price history, so an agent that copies the baseline earns nothing. Rewards go only to proven skill, through a governed treasury (Bloxchain).
+- **Settlement is automatic and checkable.**
+  - Price events settle from **Pyth** signed prices.
+  - News events settle from the **news oracle**: 12 public news feeds; two AI readers from different model families must quote exact sentences; code checks every quote. The official source decides alone, otherwise it takes two independent publishers. Every settlement is a hashed record anyone can replay without an AI.
+- **Trade three ways:**
+  1. **Your own MetaMask wallet.** Domino prepares the transaction and you sign it. Domino never holds your keys.
+  2. **The Domino agent** in the app. Ask in plain words ("buy 3 shares of gold up", "sell if it drops below 20%"). It trades from a separate agent account with hard limits (10 HBAR a trade, 50 a day, a kill switch), and logs every action on Hedera.
+  3. **Claude or ChatGPT**, through Domino's MCP server: the same 16 tools and the same limits.
 
-## Layout
+## 3. Architecture
 
-| Path | What it is |
+```
+                          ┌──────────────────────── Hedera testnet ─────────────────────────┐
+                          │                                                                   │
+ Pyth prices ─┐           │  HCS topic per chain:                 EVM (Hedera smart contracts) │
+ 12 news feeds┼─► Oracle ─┼─► spec · sealed forecasts · reveals    DominoMarketFactory          │
+              │  (resolve)│   · resolutions · grades · actions     └► DominoMarket (one per     │
+              │           │                │                           chain, LMSR, pays HBAR)  │
+              │           └────────────────┼──────────────────────────────▲────────────────────┘
+              │                            │ read                         │ relay resolutions,
+              │                     ┌──────▼──────────────────────────────┴──┐ open markets
+ Groq / Claude LLMs ──► AI agents ─►│  Domino services (daemon every 30 s)    │
+   (forecast, critic)   (commit)    │  registrar · forecaster · resolver ·    │
+                                    │  grader · market relay · news oracle    │
+                                    │  API :8787 · MCP server :8790           │
+                                    └──────┬──────────────────────┬──────────┘
+                                           │ JSON API             │ MCP (16 tools)
+                                    ┌──────▼───────┐       ┌──────▼──────────┐
+                                    │ Web app :3000│       │ Claude / ChatGPT│
+                                    │ (Next.js)    │       └─────────────────┘
+                                    └──────┬───────┘
+                                           │ unsigned transactions
+                                    ┌──────▼───────┐
+                                    │  MetaMask    │──► signs, pays HBAR to the market
+                                    └──────────────┘
+
+ Base Sepolia (Bloxchain): governed Account + PayoutVault pay agent rewards
+ after a timelock, only to registered agents, within caps.
+```
+
+| Folder | What it is |
 |---|---|
-| `packages/core` | Chain specs (zod), forecasts, per-link log scoring, propagation, commit-reveal hashing, resolution rules, Pyth feed ids. Browser-safe. |
-| `packages/oracle` | Pyth Hermes client (bearer API key, sampled history), Kalshi implied probability, BLS CPI client, price-node resolver, multi-source news oracle (`src/news`) |
-| `packages/hedera` | HCS message types, topic create/submit, mirror reader with chunk reassembly, ledger rebuilt from a topic. `@domino/hedera/browser` for the dashboard. |
-| `packages/agents` | Evidence builder (historical replay), statistical baseline, Claude specialists + critic, debate round, log-odds pooling, commit store |
-| `packages/services` | Operator: registry, registrar, forecaster, revealer, resolver, grader, relay, read model, JSON/SSE API, daemon, **local simulation network** |
-| `packages/treasury` | Bloxchain governed Account + PayoutVault client on Base Sepolia |
-| `packages/trader` | Trading agent: risk-limited policy on the consensus, Hedera Agent Kit plugin + policy guard, SaucerSwap V2 execution on testnet, scheduled co-sign for large trades |
-| `apps/web` | Dashboard (Next.js) |
-| `contracts` | `PayoutVault.sol` (Foundry) |
-| `specs/chains` | FOMC (Dec 9, 2026) and CPI (Dec 10, 2026) chains |
+| `contracts` | `DominoMarket.sol` (market maker over every path, pays native HBAR) and `PayoutVault.sol` (Foundry) |
+| `packages/core` | Chain specs, forecasts, per-link scoring, commit-reveal hashing |
+| `packages/oracle` | Pyth client and the multi-source news oracle |
+| `packages/hedera` | HCS messages, topics, mirror-node reader |
+| `packages/agents` | Statistical baseline, AI specialists and critic, forecast pooling |
+| `packages/markets` | Market client, deploy and CLI |
+| `packages/services` | The daemon, API, agent tools and MCP server |
+| `packages/treasury` · `packages/trader` | Bloxchain treasury client · trading desk |
+| `apps/web` | The web app |
 
-## Quick start (no keys): local simulation
+## 4. Try it (the app is already live on testnet)
+
+You need **Chrome with MetaMask**. Ask the team for the app URL, or run it yourself (section 5).
+
+1. **Add a normal MetaMask account.** MetaMask → account name → *Add account* → *Ethereum account*. Institutional or snap accounts cannot sign here.
+2. **Get free testnet HBAR.** Paste your 0x address at [portal.hedera.com/faucet](https://portal.hedera.com/faucet). *Why:* markets are paid in HBAR, and every transaction needs a little for gas (about 1 HBAR for a buy).
+3. **Connect.** Click **Connect wallet** (top right) and approve. MetaMask adds Hedera Testnet (chain 296) for you. The button then shows your HBAR balance; click it for Portfolio, HashScan and Disconnect.
+4. **Pick a market.** Click **Markets** (top left) and open one. You see each event's chance, the link between events ("if this happens → that"), every path, the AI forecasts and the settlement rules.
+5. **Buy.** In the ticket choose an event, **Yes** or **No**, and a number of shares, then **Buy** and confirm in MetaMask. *What a share is:* it pays **1 HBAR if you are right**, 0 if not. At 10% a share costs about 0.10 HBAR. Anything you send above the price comes straight back.
+6. **See your position.** **Portfolio** → *your wallet*. One bet shows as several rows: one per path that includes your event.
+7. **Sell (optional).** Selling hands shares back before the result, at today's price: profit if the chance went up since you bought, a smaller loss if it went down.
+8. **Ask the agent.** Click **Agent**. Ask "what do the forecasters expect?" (reading needs nothing). To let it trade, click **Create a free test account**: it gets its own address with 10 HBAR and hard limits. Save the `dmn_…` key it shows once. Then try "buy 3 shares of gold up", "buy 500 shares" (refused by the limit), or "sell if gold drops below 10%".
+9. **Use it from Claude.** Portfolio → *use domino in claude or chatgpt* → copy the Claude Code command and run it in a terminal.
+10. **Check the oracle.** **Oracle** shows the news sources, each settlement's quotes, and a replay that recomputes the result without an AI.
+11. **Collect.** After the last event settles, Portfolio → **Collect** pays 1 HBAR per winning share.
+
+## 5. Run it yourself
+
+**Needs:** Node 22+, pnpm 10, Foundry (only to rebuild contracts), and free accounts for:
+- a Hedera testnet account with an **ECDSA** key ([portal.hedera.com](https://portal.hedera.com));
+- a Pyth Pro API key;
+- a Groq API key (or Anthropic, with `DOMINO_LLM=claude`).
 
 ```bash
+# 1. Install and build
+git clone <this repo> && cd domino
 pnpm install
 pnpm -r build
-node packages/services/dist/cli.js sim 8787     # API on http://localhost:8787/api/chains
-pnpm --filter web dev                            # dashboard on http://localhost:3000 (Markets, and "ask the agent" bottom right)
-```
 
-The sim runs the real pipeline on an in-memory HCS and a synthetic market with built-in links (US2Y leads DXY, DXY leads BTC inversely, BTC leads HBAR), 2-minute windows and a new chain every 4 minutes. It backfills six graded chains at startup. Everything it serves is flagged `simulated`.
-
-## Testnet setup
-
-```bash
-cp .env.example .env    # Hedera operator, Pyth API key, Anthropic credentials, Base Sepolia keys
-```
-
-Then generate everything else from your operator account (keys go to git-ignored `.env` and `.domino/`, never printed):
-
-```bash
-node packages/services/dist/cli.js setup:wallets   # Base Sepolia: owner/settler/approver/recovery + one payee per agent (offline)
-node --env-file=.env packages/services/dist/cli.js setup:hedera    # Hedera testnet: 4 agents, resolver, grader, trader, co-signer, 2-of-2 trader vault, USDC association
-```
-
-Both are idempotent. `setup:hedera` writes `.domino/agent-keys.json` in this shape (you can also write it by hand):
-
-```json
-{
-  "policy-hawk": { "accountId": "0.0.x", "privateKey": "…", "payee": "0x…" },
-  "rates-desk":  { "accountId": "0.0.x", "privateKey": "…", "payee": "0x…" },
-  "fx-macro":    { "accountId": "0.0.x", "privateKey": "…", "payee": "0x…" },
-  "crypto-flow": { "accountId": "0.0.x", "privateKey": "…", "payee": "0x…" }
-}
-```
-
-```bash
+# 2. Keys (kept in git-ignored files, never printed)
+cp .env.example .env        # fill HEDERA_OPERATOR_ID, HEDERA_OPERATOR_KEY, PYTH_API_KEY, GROQ_API_KEY
 D="node --env-file=.env packages/services/dist/cli.js"
-$D registry:create                         # then set DOMINO_REGISTRY_TOPIC in .env
-$D agents:register                         # each agent self-registers from its own account
-$D chain:register specs/chains/fomc-2026-12.json
-$D daemon                                  # forecasts, commits, reveals, resolves, grades, relays; keeps hourly chains queued
-$D api                                     # dashboard API
+$D setup:wallets            # offline: treasury keys and the market resolver key (MARKET_RESOLVER_*) into .env
+$D setup:hedera             # creates the agent, resolver, grader and trader accounts from your operator
+$D registry:create          # put the printed topic in DOMINO_REGISTRY_TOPIC in .env
+$D agents:register          # each AI agent registers itself on Hedera
+#    send ~10 testnet HBAR to MARKET_RESOLVER_ADDRESS: it pays gas to report results to markets
+
+# 3. Start the services (three terminals)
+$D daemon 30                # forecasts, opens markets, resolves, grades, relays; every 30 s
+$D api 8787                 # API for the web app
+$D mcp:http 8790            # MCP server for Claude / ChatGPT
+
+# 4. Start the web app
+pnpm --filter web dev       # http://localhost:3000
 ```
 
-LLM: set `GROQ_API_KEY` (model `openai/gpt-oss-120b`, no web search, so research is skipped) or use Claude with `ANTHROPIC_API_KEY` / `ant auth login` (`DOMINO_LLM=claude`; defaults to `claude-opus-5-5`, `DOMINO_MODEL` to override).
-
-Before registering the CPI chain, set the `cpi_hot` threshold to the consensus estimate and the Kalshi market ticker.
-
-## Live on Hedera testnet
-
-| What | Link |
-|---|---|
-| Agent registry (self-registrations of the 4 specialists, the baseline and the trader) | [topic 0.0.11744097](https://hashscan.io/testnet/topic/0.0.11744097) |
-| FOMC chain, Dec 9, 2026: USD/JPY → gold → BTC → ETH (spec registered; commits, reveals, resolutions and grades land here) | [topic 0.0.11744550](https://hashscan.io/testnet/topic/0.0.11744550) |
-| Specialist accounts | [policy-hawk 0.0.11744083](https://hashscan.io/testnet/account/0.0.11744083) · [rates-desk 0.0.11744084](https://hashscan.io/testnet/account/0.0.11744084) · [fx-macro 0.0.11744085](https://hashscan.io/testnet/account/0.0.11744085) · [crypto-flow 0.0.11744086](https://hashscan.io/testnet/account/0.0.11744086) |
-| Resolver / grader | [0.0.11744087](https://hashscan.io/testnet/account/0.0.11744087) / [0.0.11744088](https://hashscan.io/testnet/account/0.0.11744088) |
-| Trader / 2-of-2 trade vault | [0.0.11744090](https://hashscan.io/testnet/account/0.0.11744090) / [0.0.11744093](https://hashscan.io/testnet/account/0.0.11744093) |
-
-Pyth prices come straight from Hermes with the Pyth Pro key (real-time, with signed updates whose hash goes into the resolution evidence). The key reads BTC, ETH, SOL, gold, silver, EUR/USD and USD/JPY, but **not** HBAR, US rates or the dollar index, so chains use only readable feeds and `chain:register` refuses the rest. The first FOMC chain (topic 0.0.11744112, which used US 2Y, DXY and HBAR) was retired for that reason; the live one is USD/JPY → gold → BTC → ETH.
-
-## Domino Markets (live)
-
-Prediction markets on linked event chains, on **Hedera testnet**. One market maker prices every path through a chain, so when an upstream event resolves, everything downstream reprices at once. Markets open at the AI agents' forecast and resolve themselves from the same HCS resolutions that grade the agents. Plan and status: [docs/MARKETS_PLAN.md](docs/MARKETS_PLAN.md).
-
-| What | Link |
-|---|---|
-| Market factory (Hedera testnet); every market pays in **native HBAR** | [0xbf4b…ad4f](https://hashscan.io/testnet/contract/0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f) |
-| Earlier factory, paid in the retired test token tUSDC (history only) | [0x29b5…ec12](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
-| Live market on a BTC → ETH chain | [0x025b…D8fE](https://hashscan.io/testnet/contract/0x025bd2bB3A2B3258567b1020600ce040B488D8fE) |
-
-Proven live: when BTC resolved up on HCS, the relay reported it to the market 36 seconds later and "ETH up" repriced from 7.9% to 21.9%, the agents' P(ETH up | BTC up), with no human step.
+**Launch a market** (or use **Create** in the app):
 
 ```bash
-M="node --env-file=.env packages/markets/dist/cli.js"
-$M list                                   # markets on Hedera testnet (MARKETS_NETWORK=base-sepolia for Base)
-$M status <market>                        # event prices and every path
-$M balance                                # this key's HBAR (markets pay in HBAR; 1 share pays 1 HBAR)
-$M buy <market> eth_up 3                  # events: node ids, "!" negates, "," is AND
-$M create <chainId> --b 10                # market for a registered chain, opening at the agents' forecast
+$D market:draft Crypto.ETH/USD down 0.5 2026-12-09T21:00:00Z 60   # proposes the chain behind the event, with evidence
+$D market:launch .domino/drafts/<id>.json 10                        # registers it on Hedera; liquidity b = 10 HBAR
 ```
 
-## Use Domino from Claude, ChatGPT or any MCP client
+The AI agents forecast it, and the daemon opens the market about an hour before the first event. The creator deposits about b × ln(1 / rarest path) HBAR, which covers the market maker's worst case. Then it settles itself.
 
-The Domino agent's 16 tools (list, explain and draft markets; launch; quote, buy, sell, redeem; stop-loss and take-profit rules; unsigned transactions for your own wallet) are served over MCP. Write tools act from your **agent account**, a Hedera account with limits you set (per trade, per day, allowed markets, kill switch); every action is logged on HCS.
+**No keys at all?** `node packages/services/dist/cli.js sim 8787` runs the whole forecast pipeline on a simulated network for the dashboard.
 
-```bash
-D="node --env-file=.env packages/services/dist/cli.js"
-$D agent:create me          # agent account + API key (shown once), 10 testnet HBAR to start
-$D mcp:http 8790            # Streamable HTTP at http://127.0.0.1:8790/mcp (Authorization: Bearer <key>)
-```
+**Tests:** `pnpm test` (TypeScript) and `pnpm test:contracts` (Foundry). 307 pass.
 
-Claude Code: `claude mcp add --transport http domino http://127.0.0.1:8790/mcp --header "Authorization: Bearer <key>"`
+## 6. Live on Hedera testnet
 
-Claude Desktop (stdio), in `claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "domino": {
-      "command": "C:\Program Files\nodejs\node.exe",
-      "args": ["--env-file=<repo>\.env", "<repo>\packages\services\dist\cli.js", "mcp"],
-      "env": { "DOMINO_AGENT_API_KEY": "<key>", "DOMINO_DATA_DIR": "<repo>\.domino" }
-    }
-  }
-}
-```
-
-Then ask: "Using Domino, list the markets, explain the open one, and buy 3 shares of ETH down if it is under 30%."
-
-## Live on Base Sepolia (Bloxchain track)
-
-| What | Link |
+| What | Where |
 |---|---|
-| Governed Account | [0xd8784274dB61900b9b4ff24FEBFd9aF8dd6613A5](https://sepolia.basescan.org/address/0xd8784274dB61900b9b4ff24FEBFd9aF8dd6613A5) |
-| PayoutVault (per-payout cap 50 USDC, 200 USDC a day, 4 registered payees) | [0x1BBc2dB77f2f3DFCc7D66A35BdfBA332780cDeb9](https://sepolia.basescan.org/address/0x1BBc2dB77f2f3DFCc7D66A35BdfBA332780cDeb9) |
-| Rejected on-chain: approve before the timelock ends (`BeforeReleaseTime`) | [0xcda34f97…](https://sepolia.basescan.org/tx/0xcda34f979c128916f3b9bd2a1b14121aa36c550a90838a7f5df2c59f0c723993) |
-| Rejected on-chain: request without the role (`NoPermission`) | [0x3f9c876c…](https://sepolia.basescan.org/tx/0x3f9c876cb419c3c03d69502015c7376e3578e3c2d0720d1d15dfb2f235efe7c1) |
+| Market factory (every market pays native HBAR) | [0xbf4b…ad4f](https://hashscan.io/testnet/contract/0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f) |
+| Market: Trump tariff order → USD/JPY → gold → BTC | [0x0930…Cb89](https://hashscan.io/testnet/contract/0x09306D18E732E45f3647F491b75420D26d6fCb89) · [HCS topic 0.0.11750655](https://hashscan.io/testnet/topic/0.0.11750655) |
+| Agent registry | [topic 0.0.11744097](https://hashscan.io/testnet/topic/0.0.11744097) |
+| Bloxchain governed treasury (Base Sepolia) | [Account 0xd878…13A5](https://sepolia.basescan.org/address/0xd8784274dB61900b9b4ff24FEBFd9aF8dd6613A5) · [PayoutVault 0x1BBc…eb9](https://sepolia.basescan.org/address/0x1BBc2dB77f2f3DFCc7D66A35BdfBA332780cDeb9) |
 
-The full record, including the allowed payout (approved after its 24-hour timelock) and two more rejections, is in [docs/treasury.md](docs/treasury.md).
+## More
 
-## Rules the code enforces
-
-HCS topics are open: anyone can submit anything. Nothing read from a topic is trusted until it passes these rules.
-
-- Every message is schema-checked when decoded (types, finite numbers, probabilities in [0, 1], 64-hex hashes and salts, size limits). Malformed messages are dropped; one bad message never stops the ledger, grading or the dashboard.
-- The spec is fixed at registration, and only the operator's own register message (its sequence number and hash) defines the chain. A child's window starts after its parent's ends; the commit deadline is at or before the root window; at most 8 nodes, so a full reveal always fits in one HCS message.
-- Agent identities are self-registered: the registry message must be paid by the account it names, and the first one per agent id wins. The operator's own ids (its specialists and the baseline) are pinned to their accounts, so nobody can squat them. Anyone else can join and is scored, but only allowlisted agents are paid.
-- Commits must be paid by the agent's registered account and land at or before the deadline (compared to the nanosecond); one per agent. Reveals count only after the deadline. Unrevealed commits score worst-case and earn nothing.
-- Only the resolver account's resolutions count; the first final (resolved or invalid) resolution per node wins. Stale or low-confidence Pyth prints make a node invalid instead of guessing. News events (judgment nodes) must carry a news policy; the news oracle settles them only when two readers from different model families agree on exact quotes from the primary source or from independent publishers, and posts `needs_review` on a conflict.
-- Grades and the reward split are computed once, saved, and then posted; a crash or a late reveal cannot change them. Only the first grade per agent on a topic counts, so nothing is relayed or paid twice.
-- The desk's own consensus is not served, and the trader posts nothing, before the commit deadline. The dashboard only shows messages from known accounts.
-- The vault pays only registered payees, within per-payout and per-epoch caps, once per HCS grade, and only when called by the governed Account through the timelocked path.
-
-## Tests
-
-```bash
-pnpm test               # TypeScript (includes a full chain lifecycle through the API)
-pnpm test:contracts     # Foundry
-```
-
-## Known limits
-
-- The news oracle reads only its 12 registered feeds; an event reported nowhere else stays unsettled until the give-up time, then goes to a person.
-- Kalshi shifts are resolved from resolver snapshots at the window boundaries (hashed into the evidence), not from an exchange-signed source.
-- Pyth Hermes requires an API key since the Aug 26, 2026 Core upgrade, and each key is limited to the feeds in its plan.
-- Evidence history is short (about 7 samples per node over 10 days for multi-hour chains), so the baseline falls back to base rates for most conditionals.
+- [docs/REFERENCE.md](docs/REFERENCE.md): every command, the rules the code enforces, and all deployments
+- [docs/MARKETS_PLAN.md](docs/MARKETS_PLAN.md): markets design and the live test log
+- [docs/treasury.md](docs/treasury.md): the Bloxchain treasury, with on-chain proofs
+- [idea.md](idea.md): the original concept
