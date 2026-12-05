@@ -116,7 +116,7 @@ export async function signPrepared(tool: string, input: unknown, onStep?: (what:
   if (!eth || !useWallet.getState().address) throw new Error("connect your wallet first");
   // Ask the wallet which account it has authorised for this site right now (it may have been
   // switched or the permission revoked since the page loaded), and send from exactly that one.
-  const [account] = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
+  let [account] = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
   if (!account) throw new Error("the wallet did not authorise an account for this site");
   useWallet.getState().set({ address: account });
   const r = await callAgentTool<Prepared>(tool, input, null);
@@ -134,13 +134,31 @@ export async function signPrepared(tool: string, input: unknown, onStep?: (what:
     } catch {
       gas = 800_000n;
     }
+    // straight to the wallet: no library-side filling, so MetaMask sees one plain request
+    const send = (from: Address) =>
+      eth.request({ method: "eth_sendTransaction", params: [{ from, to: tx.to, data: tx.data, gas: `0x${gas.toString(16)}`, ...(tx.value ? { value: tx.value } : {}) }] } as never) as Promise<Hex>;
     let hash: Hex;
     try {
-      // straight to the wallet: no library-side filling, so MetaMask sees one plain request
-      hash = (await eth.request({ method: "eth_sendTransaction", params: [{ from: account, to: tx.to, data: tx.data, gas: `0x${gas.toString(16)}`, ...(tx.value ? { value: tx.value } : {}) }] } as never)) as Hex;
+      try {
+        hash = await send(account);
+      } catch (e) {
+        if ((e as { code?: number }).code !== 4100) throw e;
+        // 4100: this site is not authorised for that account. Reopen MetaMask's account picker
+        // so the user can tick the account (or pick another), then try once more.
+        await eth.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] } as never);
+        const [again] = (await eth.request({ method: "eth_accounts" })) as Address[];
+        if (!again) throw e;
+        account = again;
+        useWallet.getState().set({ address: again });
+        hash = await send(again);
+      }
     } catch (e) {
       const err = e as { code?: number; message?: string };
       if (err.code === 4001) throw new Error("you rejected it in MetaMask");
+      if (err.code === 4100)
+        throw new Error(
+          `MetaMask will not sign from ${account.slice(0, 6)}…${account.slice(-4)}. Institutional or snap accounts cannot send here: in MetaMask add a normal account (Add account → Ethereum account), select it, and connect again.`,
+        );
       throw new Error(`MetaMask refused (${err.code ?? "?"}): ${(err.message ?? "").split(String.fromCharCode(10))[0]}`);
     }
     const rc = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
