@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+import { readFile } from "node:fs/promises";
+import { hourlyCryptoChain } from "@domino/core";
+import { createApi } from "./api.js";
+import { createRuntime } from "./runtime.js";
+
+const HELP = `domino <command>
+
+  registry:create            create the agent registry topic (put it in DOMINO_REGISTRY_TOPIC)
+  agents:register            self-register every agent in DOMINO_AGENT_KEYS on the registry topic
+  chain:register <spec.json> create a topic for a chain spec and post the register message
+  chain:hourly [hoursAhead]  register the hourly BTC -> HBAR chain starting N hours ahead (default 2)
+  chain:forecast <chainId>   run the agents' round and commit every forecast now
+  chain:reveal <chainId>     reveal sealed forecasts (after the deadline)
+  chain:resolve <chainId>    post resolutions that are due
+  chain:grade <chainId>      grade a final chain
+  chain:status <chainId>     print the chain's ledger summary
+  chains                     list registered chains
+  daemon [intervalSec]       run every step on a schedule (default 30s) and keep an hourly chain queued
+  api [port]                 serve the dashboard API (default API_PORT or 8787)
+`;
+
+async function main() {
+  const [cmd, ...args] = process.argv.slice(2);
+  if (!cmd || cmd === "help" || cmd === "--help") return void console.log(HELP);
+  const needsModel = cmd === "chain:forecast" || cmd === "daemon";
+  const rt = await createRuntime({ model: needsModel ? undefined : null });
+  const { domino, config, store } = rt;
+  try {
+    switch (cmd) {
+      case "registry:create": {
+        const t = await domino.createRegistry();
+        console.log(`registry topic: ${t}\nadd DOMINO_REGISTRY_TOPIC=${t} to .env`);
+        break;
+      }
+      case "agents:register":
+        console.log(await domino.registerAgents());
+        break;
+      case "chain:register": {
+        if (!args[0]) throw new Error("usage: chain:register <spec.json>");
+        const e = await domino.registerChain(JSON.parse(await readFile(args[0], "utf8")));
+        console.log(`${e.chainId} -> topic ${e.topicId} (seq ${e.registerSeq})`);
+        console.log(`https://hashscan.io/${config.env.HEDERA_NETWORK}/topic/${e.topicId}`);
+        break;
+      }
+      case "chain:hourly": {
+        const hours = Number(args[0] ?? 2);
+        const start = Math.ceil(Date.now() / 3_600_000) * 3_600_000 + (hours - 1) * 3_600_000;
+        const e = await domino.registerChain(hourlyCryptoChain(start));
+        console.log(`${e.chainId} -> topic ${e.topicId}`);
+        break;
+      }
+      case "chain:forecast": {
+        const r = await domino.forecast(need(args[0]));
+        for (const a of r.agents) console.log(`${a.agentId}: ${a.abstained ? `abstained (${a.abstained})` : `root p=${a.forecast?.root.p.toFixed(3)}`}`);
+        break;
+      }
+      case "chain:reveal":
+        console.log(await domino.reveal(need(args[0])));
+        break;
+      case "chain:resolve":
+        console.log(`${await domino.resolve(need(args[0]))} resolution(s) posted`);
+        break;
+      case "chain:grade":
+        console.log(await domino.grade(need(args[0])));
+        break;
+      case "chain:status": {
+        const { entry, ledger } = await domino.ledger(need(args[0]));
+        console.log(JSON.stringify({ topic: entry.topicId, agents: ledger.agents.map((a) => ({ id: a.agentId, revealed: !!a.forecast })), outcomes: ledger.outcomes, unresolved: ledger.unresolved, rejected: ledger.rejected }, null, 2));
+        break;
+      }
+      case "chains":
+        for (const c of await store.chains()) console.log(`${c.chainId}\t${c.topicId}\tdeadline ${c.spec.commitDeadline}`);
+        break;
+      case "daemon": {
+        const interval = Number(args[0] ?? 30) * 1000;
+        console.log(`daemon running every ${interval / 1000}s`);
+        for (;;) {
+          await ensureHourly();
+          await domino.tick();
+          await new Promise((r) => setTimeout(r, interval));
+        }
+      }
+      case "api": {
+        const port = Number(args[0] ?? config.env.API_PORT);
+        createApi({
+          domino,
+          store,
+          resolverAccountId: config.resolver.accountId,
+          graderAccountId: config.grader.accountId,
+          registryTopic: config.env.DOMINO_REGISTRY_TOPIC,
+          network: config.env.HEDERA_NETWORK,
+        }).listen(port, () => console.log(`Domino API on http://localhost:${port}/api/chains`));
+        return; // keep serving
+      }
+      default:
+        throw new Error(`unknown command ${cmd}\n\n${HELP}`);
+    }
+  } finally {
+    if (cmd !== "api" && cmd !== "daemon") rt.writer.close();
+  }
+
+  /** Keep the next two hourly chains registered so there is always one open for forecasts. */
+  async function ensureHourly() {
+    for (const h of [2, 3]) {
+      const start = Math.ceil(Date.now() / 3_600_000) * 3_600_000 + (h - 1) * 3_600_000;
+      const spec = hourlyCryptoChain(start);
+      if (await store.chain(spec.id)) continue;
+      try {
+        await domino.registerChain(spec);
+      } catch (e) {
+        console.error(`hourly ${spec.id}: ${(e as Error).message}`);
+      }
+    }
+  }
+}
+
+function need(x: string | undefined): string {
+  if (!x) throw new Error("missing chain id");
+  return x;
+}
+
+main().catch((e) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

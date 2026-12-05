@@ -36,7 +36,63 @@ export interface GradeMessage {
   rewardUnits: string;
 }
 
-export type DominoMessage = RegisterMessage | CommitMessage | RevealMessage | ResolutionMessage | GradeMessage;
+/**
+ * Agent identity, posted to the registry topic by the agent's own account (self-registration),
+ * so the account that pays for the message is the account bound to the agent id.
+ */
+export interface AgentMessage {
+  type: "agent";
+  agentId: string;
+  /** Hedera account that signs this agent's commits and reveals. */
+  accountId: string;
+  /** EVM address on Base Sepolia that receives payouts from the governed treasury. */
+  payee: string;
+  name: string;
+  role: "specialist" | "critic" | "baseline" | "trader" | "resolver" | "grader";
+  model?: string;
+  /** Optional HCS-14 / profile URI. */
+  profileUri?: string;
+}
+
+/** A trading agent decision (including abstentions), posted before or with execution. */
+export interface TradeMessage {
+  type: "trade";
+  chainId: string;
+  /** Node whose window the trade targets. */
+  nodeId: string;
+  action: "buy" | "sell" | "abstain";
+  reason: string;
+  /** Consensus probability of the node at decision time (after upstream resolutions). */
+  probability: number;
+  tokenIn?: string;
+  tokenOut?: string;
+  amountIn?: string;
+  /** Hedera transaction id once executed. */
+  txId?: string;
+}
+
+/** Treasury status for a grade, echoed from the Bloxchain Account on Base Sepolia. */
+export interface PayoutMessage {
+  type: "payout";
+  chainId: string;
+  agentId: string;
+  /** Sequence number of the grade message being paid. */
+  gradeSeq: number;
+  status: "requested" | "approved" | "executed" | "rejected" | "cancelled";
+  amountUnits: string;
+  evmTxHash?: string;
+  detail?: string;
+}
+
+export type DominoMessage =
+  | RegisterMessage
+  | CommitMessage
+  | RevealMessage
+  | ResolutionMessage
+  | GradeMessage
+  | AgentMessage
+  | TradeMessage
+  | PayoutMessage;
 
 export function specHash(spec: ChainSpec): string {
   return createHash("sha256").update(canonicalJson(spec)).digest("hex");
@@ -57,7 +113,7 @@ export function decodeMessage(bytes: Uint8Array | string): DominoMessage | null 
     if (
       parsed &&
       typeof parsed === "object" &&
-      ["register", "commit", "reveal", "resolution", "grade"].includes(parsed.type as string)
+      ["register", "commit", "reveal", "resolution", "grade", "agent", "trade", "payout"].includes(parsed.type as string)
     ) {
       return parsed as DominoMessage;
     }

@@ -22,9 +22,19 @@ export function hcsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): HcsConfi
   return { network, operatorId, operatorKey };
 }
 
+/**
+ * Parse a Hedera private key. The portal hands out ECDSA keys as hex (optionally 0x-prefixed);
+ * older tooling uses DER. 64 hex chars are treated as ECDSA, anything else as DER.
+ */
+export function parsePrivateKey(key: string): PrivateKey {
+  const k = key.trim();
+  if (/^(0x)?[0-9a-fA-F]{64}$/.test(k)) return PrivateKey.fromStringECDSA(k.replace(/^0x/, ""));
+  return PrivateKey.fromStringDer(k);
+}
+
 export function makeClient(cfg: HcsConfig): Client {
   const client = cfg.network === "mainnet" ? Client.forMainnet() : Client.forTestnet();
-  client.setOperator(AccountId.fromString(cfg.operatorId), PrivateKey.fromStringDer(cfg.operatorKey));
+  client.setOperator(AccountId.fromString(cfg.operatorId), parsePrivateKey(cfg.operatorKey));
   return client;
 }
 

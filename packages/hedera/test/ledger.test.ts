@@ -64,6 +64,11 @@ describe("buildLedger", () => {
       rec({ type: "resolution", chainId: spec.id, nodeId: "dxy_up", resolution: { status: "resolved", happened: false, detail: "" }, evidence: [] }, deadlineSec + 8000, "0.0.666"),
       rec({ type: "resolution", chainId: spec.id, nodeId: "dxy_up", resolution: { status: "resolved", happened: true, detail: "" }, evidence: [] }, deadlineSec + 8000, RESOLVER),
       rec({ type: "resolution", chainId: spec.id, nodeId: "btc_down", resolution: { status: "invalid", reason: "stale print" }, evidence: [] }, deadlineSec + 9000, RESOLVER),
+      // retrying an invalid node until a convenient outcome appears is rejected
+      rec({ type: "resolution", chainId: spec.id, nodeId: "btc_down", resolution: { status: "resolved", happened: true, detail: "" }, evidence: [] }, deadlineSec + 9500, RESOLVER),
+      // needs_review can be followed by a final resolution
+      rec({ type: "resolution", chainId: spec.id, nodeId: "hbar_down", resolution: { status: "needs_review", reason: "1/2 votes" }, evidence: [] }, deadlineSec + 9600, RESOLVER),
+      rec({ type: "resolution", chainId: spec.id, nodeId: "hbar_down", resolution: { status: "resolved", happened: false, detail: "" }, evidence: [] }, deadlineSec + 9700, RESOLVER),
       rec(makeReveal(forecast("agent-a"), saltA), deadlineSec + 20000, accounts["agent-a"]),
       // agent-b reveals a different forecast than committed
       rec(makeReveal({ ...forecast("agent-b"), root: { p: 0.9 } }, saltB), deadlineSec + 20000, accounts["agent-b"]),
@@ -73,13 +78,14 @@ describe("buildLedger", () => {
     expect(ledger.agents.map((a) => a.agentId)).toEqual(["agent-a", "agent-b"]);
     expect(ledger.agents.find((a) => a.agentId === "agent-a")!.forecast).toBeDefined();
     expect(ledger.agents.find((a) => a.agentId === "agent-b")!.forecast).toBeUndefined();
-    expect(ledger.outcomes).toEqual({ us2y_up: true, dxy_up: true });
-    expect(ledger.unresolved).toEqual([{ nodeId: "btc_down", reason: "stale print" }]);
+    expect(ledger.outcomes).toEqual({ us2y_up: true, dxy_up: true, hbar_down: false });
+    expect(ledger.unresolved).toEqual([{ nodeId: "btc_down", reason: "invalid: stale print" }]);
     const reasons = ledger.rejected.map((r) => r.reason).join(" | ");
     expect(reasons).toContain("commit for agent-c not paid by its registered account");
     expect(reasons).toContain("late commit from agent-c");
     expect(reasons).toContain("duplicate commit from agent-a");
     expect(reasons).toContain("resolution from non-resolver 0.0.666");
+    expect(reasons).toContain("node btc_down already decided");
     expect(reasons).toContain("reveal does not match commit for agent-b");
   });
 

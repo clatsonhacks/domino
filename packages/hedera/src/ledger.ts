@@ -35,7 +35,8 @@ export interface ChainLedger {
  * - a commit counts only if its consensus time is at or before the commit deadline;
  * - one commit per agent (the first);
  * - a reveal counts only if it matches the agent's commit and is a complete forecast;
- * - resolutions are taken only from the resolver's account and only once per node;
+ * - resolutions are taken only from the resolver's account; the first resolved or invalid
+ *   resolution per node is final (needs_review can be followed by a final resolution);
  * - commits and reveals must be paid by the agent's registered Hedera account,
  *   so nobody can commit under another agent's name.
  */
@@ -54,6 +55,8 @@ export function buildLedger(
   const outcomes: Outcomes = {};
   const unresolved: ChainLedger["unresolved"] = [];
   const rejected: ChainLedger["rejected"] = [];
+  /** Nodes with a final resolution (resolved or invalid). needs_review may be followed by a final one. */
+  const decided = new Set<string>();
 
   for (const r of records) {
     const m = r.message;
@@ -102,16 +105,26 @@ export function buildLedger(
           rejected.push({ sequenceNumber: r.sequenceNumber, reason: `resolution from non-resolver ${r.payerAccountId}` });
         } else if (!spec.nodes.some((n) => n.id === res.nodeId)) {
           rejected.push({ sequenceNumber: r.sequenceNumber, reason: `resolution for unknown node ${res.nodeId}` });
-        } else if (res.nodeId in outcomes) {
-          rejected.push({ sequenceNumber: r.sequenceNumber, reason: `node ${res.nodeId} already resolved` });
+        } else if (decided.has(res.nodeId)) {
+          rejected.push({ sequenceNumber: r.sequenceNumber, reason: `node ${res.nodeId} already decided` });
         } else if (res.resolution.status === "resolved") {
+          decided.add(res.nodeId);
           outcomes[res.nodeId] = res.resolution.happened;
+          const i = unresolved.findIndex((u) => u.nodeId === res.nodeId);
+          if (i >= 0) unresolved.splice(i, 1);
         } else {
-          unresolved.push({ nodeId: res.nodeId, reason: res.resolution.reason });
+          // invalid is final (no retrying until a convenient print appears); needs_review is not.
+          if (res.resolution.status === "invalid") decided.add(res.nodeId);
+          const i = unresolved.findIndex((u) => u.nodeId === res.nodeId);
+          if (i >= 0) unresolved.splice(i, 1);
+          unresolved.push({ nodeId: res.nodeId, reason: `${res.resolution.status}: ${res.resolution.reason}` });
         }
         break;
       }
       case "grade":
+      case "agent":
+      case "trade":
+      case "payout":
         break;
     }
   }

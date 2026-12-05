@@ -35,12 +35,13 @@ export function consensusMs(ts: string): number {
  */
 export async function readTopic(
   topicId: string,
-  opts: { mirrorUrl?: string; fetch?: FetchLike } = {},
+  opts: { mirrorUrl?: string; fetch?: FetchLike; afterSequence?: number } = {},
 ): Promise<TopicRecord[]> {
   const base = (opts.mirrorUrl ?? "https://testnet.mirrornode.hedera.com").replace(/\/$/, "");
   const fetchImpl = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
   const raw: MirrorMessage[] = [];
-  let next: string | null = `/api/v1/topics/${topicId}/messages?limit=100&order=asc`;
+  const after = opts.afterSequence ? `&sequencenumber=gt:${opts.afterSequence}` : "";
+  let next: string | null = `/api/v1/topics/${topicId}/messages?limit=100&order=asc${after}`;
   while (next) {
     const res = await fetchImpl(base + next);
     if (!res.ok) throw new Error(`mirror node request failed: HTTP ${res.status}`);

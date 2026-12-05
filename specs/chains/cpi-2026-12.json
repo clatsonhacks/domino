@@ -10,7 +10,7 @@
       "linkType": "root:cpi",
       "source": {
         "kind": "release_value",
-        "series": "BLS CPI-U all items, 12-month change (CUUR0000SA0)",
+        "series": "BLS CUUR0000SA0 YoY 2026-11",
         "comparator": ">=",
         "value": 3.0
       },

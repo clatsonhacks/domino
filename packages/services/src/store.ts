@@ -1,0 +1,79 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { ChainSpec } from "@domino/core";
+import type { RoundResult } from "@domino/agents";
+
+export interface ChainEntry {
+  chainId: string;
+  topicId: string;
+  specHash: string;
+  registerSeq: number;
+  registeredAt: string;
+  spec: ChainSpec;
+}
+
+export interface KalshiSnapshot {
+  nodeId: string;
+  at: "start" | "end";
+  probability: number;
+  observedAt: number;
+}
+
+/** Operator-local state: which chains exist, round transcripts, Kalshi snapshots. Everything public is on HCS. */
+export class DataStore {
+  constructor(readonly dir: string) {}
+
+  private async readJson<T>(path: string, fallback: T): Promise<T> {
+    try {
+      return JSON.parse(await readFile(join(this.dir, path), "utf8")) as T;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+      throw e;
+    }
+  }
+
+  /** Atomic write: temp file then rename, so a crash never leaves half a file. */
+  private async writeJson(path: string, value: unknown): Promise<void> {
+    const full = join(this.dir, path);
+    await mkdir(dirname(full), { recursive: true });
+    const tmp = `${full}.${process.pid}.tmp`;
+    await writeFile(tmp, JSON.stringify(value, null, 2));
+    await rename(tmp, full);
+  }
+
+  chains(): Promise<ChainEntry[]> {
+    return this.readJson<ChainEntry[]>("chains.json", []);
+  }
+
+  async chain(chainId: string): Promise<ChainEntry | undefined> {
+    return (await this.chains()).find((c) => c.chainId === chainId);
+  }
+
+  async addChain(entry: ChainEntry): Promise<void> {
+    const all = await this.chains();
+    if (all.some((c) => c.chainId === entry.chainId)) throw new Error(`chain ${entry.chainId} already registered`);
+    await this.writeJson("chains.json", [...all, entry]);
+  }
+
+  round(chainId: string): Promise<RoundResult | undefined> {
+    return this.readJson<RoundResult | undefined>(`rounds/${chainId}.json`, undefined);
+  }
+
+  saveRound(r: RoundResult): Promise<void> {
+    return this.writeJson(`rounds/${r.chainId}.json`, r);
+  }
+
+  kalshiSnapshots(chainId: string): Promise<KalshiSnapshot[]> {
+    return this.readJson<KalshiSnapshot[]>(`kalshi/${chainId}.json`, []);
+  }
+
+  async addKalshiSnapshot(chainId: string, s: KalshiSnapshot): Promise<void> {
+    const all = await this.kalshiSnapshots(chainId);
+    if (all.some((x) => x.nodeId === s.nodeId && x.at === s.at)) return;
+    await this.writeJson(`kalshi/${chainId}.json`, [...all, s]);
+  }
+
+  commitsDir(): string {
+    return join(this.dir, "commits");
+  }
+}
