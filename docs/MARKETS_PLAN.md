@@ -14,7 +14,7 @@ Status as of 2026-12-05. The concept and the reasoning are in [PLAN.md §5](PLAN
 | 4 | Chain builder, launch flow, market API | **Done**, a live launch is running (see step 4) |
 | 5 | Agent toolset (one set of tools for the agent window and MCP) | **Done, proven live** (see step 5) |
 | 6 | MCP server (Claude, ChatGPT and other MCP clients) | **Done**, tested live over HTTP and stdio; added to Claude Desktop |
-| 7 | Dashboard: agent window and market pages | Next |
+| 7 | Dashboard: agent window and market pages | **Done, proven live** (see step 7) |
 | 8 | Hardening and submission | Pending |
 
 ## Decisions that differ from PLAN.md
@@ -167,12 +167,38 @@ The first Base market resolved fully by itself: BTC up at 13:31 and ETH up at 14
 
 **ChatGPT and other hosted clients:** these need the HTTP server at a public HTTPS address (a host or a tunnel). Not set up yet.
 
-## Step 7: Dashboard: agent window and market pages
+## Step 7: Dashboard: agent window and market pages. DONE
 
-- **Agent window:** a chat panel that uses the same tools.
-- **Market list and market page:** the chain stage with each event's price, a bar for each path, and how it repriced at each resolution.
-- **Trading:** a trade ticket with yes / no / any per event, positions, redeem, and a `tUSDC` faucet button.
-- **Create wizard:** target, then the drafted chain with its evidence, then launch.
+**API:**
+- `GET /api/markets/:address`: prices, paths, and the agents' explanation.
+- `POST /api/agent/tool`: one tool call.
+- `POST /api/agent/chat`: a Groq tool loop over the same 14 tools. It confirms before writes unless the user asked for that exact action.
+- `POST /api/agent/account`: a new agent account. The key is returned once, and creation is capped per day because each account gets 3 HBAR from the operator.
+
+**Dashboard:**
+- `/markets`: every market with its events.
+- `/markets/[address]`:
+  - event tiles;
+  - every path with its probability;
+  - "why it is priced here" (the agents' consensus against the statistical baseline, plus the critic);
+  - a yes / no / any trade ticket that trades through the agent account.
+- **The agent window,** on every page:
+  - connect a key or create a demo account (the key stays in that browser);
+  - chat;
+  - a trail of the tools used, with writes shown in amber.
+
+**Fixed along the way:**
+- `scrollIntoView` returning a Promise crashed the page through a React effect.
+- The price ticker asked for feeds the key cannot read, and polled Hermes every few seconds with the resolver's key. It now asks only for readable feeds, with a 30-second server cache.
+
+**Live run (2026-12-05):**
+
+| UTC | What happened |
+|---|---|
+| 16:01 | The agents forecast and committed the launched chain `mkt-eth-down-202612051800` |
+| 16:02:15 | The daemon opened its market `0x3716…10Bf` on Hedera from their consensus, with nobody involved |
+| 16:03:59 | In the agent window: "If ETH down is under 40%, buy 3 shares". The agent read the market and the forecast (ETH down 21%; 37.7% if BTC falls first, 16.8% if not), quoted, and bought 3 shares for 0.72 tUSDC (ETH down → 26.7%), logged at HCS seq 7 |
+| Next | The market resolves at 18:00 and 19:00 UTC |
 
 ## Step 8: Hardening and submission
 

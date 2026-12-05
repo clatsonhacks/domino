@@ -47,7 +47,7 @@ spec fixed on HCS               grade per link vs baseline ──► reward spli
 pnpm install
 pnpm -r build
 node packages/services/dist/cli.js sim 8787     # API on http://localhost:8787/api/chains
-pnpm --filter web dev                            # dashboard on http://localhost:3000
+pnpm --filter web dev                            # dashboard on http://localhost:3000 (Markets, and "ask the agent" bottom right)
 ```
 
 The sim runs the real pipeline on an in-memory HCS and a synthetic market with built-in links (US2Y leads DXY, DXY leads BTC inversely, BTC leads HBAR), 2-minute windows and a new chain every 4 minutes. It backfills six graded chains at startup. Everything it serves is flagged `simulated`.
