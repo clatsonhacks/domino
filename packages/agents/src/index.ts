@@ -8,3 +8,4 @@ export * from "./consensus.js";
 export * from "./round.js";
 export * from "./keystore.js";
 export * from "./groq.js";
+export * from "./builder.js";
