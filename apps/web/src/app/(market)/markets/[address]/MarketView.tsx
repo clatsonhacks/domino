@@ -6,7 +6,9 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useAgentUI } from "@/components/dk/agentStore";
 import { Facts, PageHead, Pill } from "@/components/dk/Page";
+import { ChainGraph } from "@/components/dk/ChainGraph";
 import { apiGet } from "@/lib/api";
+import { linkFromPaths, type ChainLink, type ChainNode } from "@/lib/chain";
 import { callAgentTool, useAgentKey, useMarket, type MarketDetail, type MarketEvent } from "@/lib/markets";
 
 type Side = "yes" | "no";
@@ -15,6 +17,7 @@ type Cond = "any" | "yes" | "no";
 interface SpecNode {
   id: string;
   label: string;
+  parent?: string | null;
   source: { kind: string; symbol?: string; direction?: string; threshold?: { unit: string; value: number } };
   window: { start: string; end: string };
 }
@@ -23,43 +26,30 @@ type Spec = { topicId: string; commitDeadline: string; nodes: SpecNode[] } | nul
 const utc = (iso: string) => new Date(iso).toISOString().slice(5, 16).replace("T", " ");
 const pct = (n: number) => `${n.toFixed(n >= 10 || n === 0 ? 0 : 1)}%`;
 
-function ChainCard({ events, sel, onPick }: { events: MarketEvent[]; sel: string; onPick(id: string): void }) {
+function ChainCard({ m, spec, sel, onPick }: { m: MarketDetail; spec: Spec; sel: string; onPick(id: string): void }) {
+  const ex = m.explanation && "agents" in m.explanation ? m.explanation : null;
+  const nodes: ChainNode[] = m.events.map((e, i) => {
+    const sn = spec?.nodes.find((n) => n.id === e.id);
+    return { id: e.id, label: e.label, parent: sn ? (sn.parent ?? null) : i === 0 ? null : m.events[i - 1]!.id, prob: e.probability, resolved: e.resolved, window: sn?.window };
+  });
+  const links: Record<string, ChainLink | undefined> = {};
+  for (const n of nodes) {
+    if (!n.parent) continue;
+    const live = linkFromPaths(m.paths, n.parent, n.id);
+    const ai = ex?.consensus?.links.find((l) => l.event === n.id);
+    if (live) links[n.id] = { ...live, ai: ai ? { yes: ai.ifPreviousHappened, no: ai.ifItDidNot } : undefined, weak: Math.abs(live.yes - live.no) < 5 };
+  }
   return (
-    <div className="dk-card">
+    <div className="dk-card" style={{ marginBottom: 22 }}>
       <div className="dk-card__head">
         <span className="dk-card__label">the chain</span>
-        <span className="dk-card__meta">chance of each event, in order</span>
+        <span className="dk-card__meta">tap an event to trade it · links priced live by the market</span>
       </div>
-      <div className="dk-bars">
-        {events.map((e, i) => {
-          const done = e.resolved !== null;
-          const happened = e.resolved === "happened";
-          return (
-            <div
-              key={e.id}
-              className={`dk-bar${e.id === sel ? " is-sel" : ""}${done ? (happened ? " is-yes" : " is-no") : ""}`}
-              onClick={() => !done && onPick(e.id)}
-              role="button"
-              tabIndex={done ? -1 : 0}
-              onKeyDown={(k) => k.key === "Enter" && !done && onPick(e.id)}
-            >
-              <div className="dk-bar__label">
-                <small>
-                  event {i + 1}
-                  {i > 0 ? ` · after event ${i}` : " · first"}
-                </small>
-                {e.label}
-              </div>
-              <div className="dk-bar__pct" style={done ? { color: happened ? "var(--gain)" : "var(--loss)", fontSize: 18 } : undefined}>
-                {done ? (happened ? "happened" : "did not") : pct(e.probability)}
-              </div>
-              <div className="dk-bar__track">
-                <div className="dk-bar__fill" style={{ width: `${done ? 100 : Math.max(1.5, e.probability)}%` }} />
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      <ChainGraph nodes={nodes} links={links} selected={sel} onPick={onPick} />
+      <p className="dk-card__foot">
+        Each rail is a link: the chance of the next event if the one before happens, and if it does not. When an event falls on Hedera its tile tips over, the rail it
+        rules out greys out, and everything after it reprices.
+      </p>
     </div>
   );
 }
@@ -387,7 +377,7 @@ export default function MarketView({ address }: { address: string }) {
     <section className="dk-page">
       <div className="dk-container">
         <PageHead
-          label="linked market"
+          label="chain"
           title={m.events[m.events.length - 1]!.label}
           lede={
             <>
@@ -405,7 +395,7 @@ export default function MarketView({ address }: { address: string }) {
         />
         <div className="dk-pills" style={{ margin: "-6px 0 22px" }}>
           <Pill tone={open ? "live" : m.status === "Settled" ? "good" : "bad"}>{m.status}</Pill>
-          <Pill tone="quiet">{m.events.length} linked events</Pill>
+          <Pill tone="quiet">chain of {m.events.length} events</Pill>
           <Link href={`/chains/${m.chainId}`} className="dk-pill is-link">
             full chain record
           </Link>
@@ -418,9 +408,9 @@ export default function MarketView({ address }: { address: string }) {
             ["Fee", `${m.feePercent}%`],
           ]}
         />
+        <ChainCard m={m} spec={spec} sel={sel} onPick={setEventId} />
         <div className="dk-grid2">
           <div className="dk-stack">
-            <ChainCard events={m.events} sel={sel} onPick={setEventId} />
             <PathsCard m={m} />
             <div>
               <div className="dk-tabs" role="tablist" style={{ marginBottom: 14 }}>

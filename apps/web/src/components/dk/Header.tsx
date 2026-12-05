@@ -5,11 +5,12 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAccount, useAgentKey } from "@/lib/markets";
 import { useAgentUI } from "./agentStore";
+import { SideToggle } from "./ChainSidebar";
 import { IAsk, ICompass, IHome, ILayers, IPlus, ISliders, IStar } from "./Icons";
 
 const LEFT = [
   { href: "/", label: "Home", icon: IHome },
-  { href: "/markets", label: "Markets", icon: ICompass },
+  { href: "/markets", label: "Chains", icon: ICompass },
   { href: "/ask", label: "Ask", icon: IAsk },
 ];
 const RIGHT = [
@@ -52,10 +53,13 @@ export default function Header() {
   return (
     <header className={`dk-header${scrolled ? " is-scrolled" : ""}`}>
       <div className="dk-header__row">
-        <Link href="/" className="dk-wordmark" aria-label="Domino, home">
-          <b>Dom</b>
-          <span>ino</span>
-        </Link>
+        <div className="dk-header__left">
+          <Link href="/" className="dk-wordmark" aria-label="Domino, home">
+            <b>Dom</b>
+            <span>ino</span>
+          </Link>
+          <SideToggle />
+        </div>
         <nav className="dk-nav" aria-label="Main">
           <div className="dk-nav__group">
             {LEFT.map((l, i) => (

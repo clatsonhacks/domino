@@ -1,8 +1,21 @@
 import Link from "next/link";
+import type { ChainNode } from "@/lib/chain";
 import type { MarketListItem } from "@/lib/markets";
+import { MiniChain } from "./ChainGraph";
 import { Num, Pill } from "./Page";
 
 export const probOf = (m: MarketListItem, i: number) => Number(m.view.nodePrices[i] ?? 0) / 1e16;
+
+/** A listed market's events, in order, with their chance or outcome. */
+export function marketNodes(m: MarketListItem): ChainNode[] {
+  return m.chain!.nodes.map((n, i) => ({
+    id: n.id,
+    label: n.label,
+    parent: i === 0 ? null : m.chain!.nodes[i - 1]!.id,
+    prob: probOf(m, i),
+    resolved: ((m.view.resolvedMask >> i) & 1) === 1 ? (((m.view.outcomeMask >> i) & 1) === 1 ? "happened" : "did not happen") : null,
+  }));
+}
 
 /** One market as a list row, after the reference's worlds list. */
 export default function MarketRow({ m }: { m: MarketListItem }) {
@@ -22,20 +35,13 @@ export default function MarketRow({ m }: { m: MarketListItem }) {
         <span className="dk-list__main">
           <span className="dk-pills">
             <Pill tone={open ? "live" : m.view.status === "Settled" ? "good" : "bad"}>
-              {m.view.status} · {nodes.length} events
+              {m.view.status} · chain of {nodes.length}
             </Pill>
             <Pill tone="quiet">{m.network === "hedera-testnet" ? "hedera" : "base"}</Pill>
             {resolved > 0 && open && <Pill>{resolved} resolved</Pill>}
           </span>
           <span className="dk-list__q">{nodes[last]!.label}</span>
-          <span className="dk-list__note">
-            {nodes.map((n, i) => (
-              <span key={n.id}>
-                {i > 0 && " → "}
-                {n.label.split(" (")[0]}
-              </span>
-            ))}
-          </span>
+          <MiniChain nodes={marketNodes(m)} />
           <span className="dk-list__note">{m.address.slice(0, 18)}…{m.address.slice(-8)}</span>
         </span>
         <span className="dk-list__nums">

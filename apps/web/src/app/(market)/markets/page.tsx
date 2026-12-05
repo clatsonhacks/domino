@@ -18,17 +18,17 @@ export default function MarketsPage() {
     <section className="dk-page">
       <div className="dk-container">
         <PageHead
-          label="markets"
-          title="Linked events,"
-          accent="priced together."
-          lede="Every market is a chain of up to six events with one market maker across every path. Each one opened at the AI forecasters' sealed forecast, and each event settles from Pyth prices recorded on Hedera."
+          label="chains"
+          title="Every market is a chain,"
+          accent="priced link by link."
+          lede="Up to six events in a row, each one pushing the next, with one market maker across every path. Each chain opened at the AI forecasters' sealed forecast; each event settles from Pyth prices recorded on Hedera."
           authority={`hedera testnet · factory 0x29b5…ec12 · ${all.length} markets`}
         />
         <Facts
           items={[
-            ["Listed", String(all.length)],
-            ["Open", String(all.filter((m) => m.view.status === "Open").length)],
-            ["Settled", String(all.filter((m) => m.view.status === "Settled").length)],
+            ["Chains", String(all.length)],
+            ["Live", String(all.filter((m) => m.view.status === "Open").length)],
+            ["Fallen", String(all.filter((m) => m.view.status === "Settled").length)],
             ["On Hedera", String(all.filter((m) => m.network === "hedera-testnet").length)],
           ]}
         />

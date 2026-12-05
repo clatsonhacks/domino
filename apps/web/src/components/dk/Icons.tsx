@@ -17,3 +17,4 @@ export const IStar = (p: P) => (
 export const IArrow = (p: P) => <svg {...s(p)}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
 export const ISend = (p: P) => <svg {...s(p)}><path d="M20 4 9.5 14.5M20 4l-6.5 16-4-7.5L2 8.5z" /></svg>;
 export const IX = (p: P) => <svg {...s(p)}><path d="M6 6l12 12M18 6 6 18" /></svg>;
+export const IChain = (p: P) => <svg {...s(p)}><rect x="3" y="8" width="6" height="8" rx="1.5" /><rect x="15" y="8" width="6" height="8" rx="1.5" transform="rotate(12 18 12)" /><path d="M9 12h5" strokeDasharray="1.5 2" /></svg>;

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useAgentUI } from "@/components/dk/agentStore";
 import { Composer, Thread } from "@/components/dk/Chat";
+import { ChainGraph } from "@/components/dk/ChainGraph";
 import { Facts, PageHead } from "@/components/dk/Page";
 import { useAgentChat, type Step } from "@/components/dk/useAgentChat";
 import { apiGet } from "@/lib/api";
@@ -27,7 +28,7 @@ interface Target {
   minutes: 30 | 60 | 120 | 240;
 }
 interface Draft {
-  spec: { id: string; title: string; commitDeadline: string };
+  spec: { id: string; title: string; commitDeadline: string; nodes?: { id: string; label: string; parent: string | null; window: { start: string; end: string } }[] };
   chain: string;
   links: { from: string; to: string; ifFromHappened: number; otherwise: number; samples: [number, number]; z: number; supported: boolean }[];
   notes: string[];
@@ -184,6 +185,25 @@ export default function CreatePage() {
           </div>
           {err && <p className="dk-warn">{err}</p>}
         </div>
+
+        {draft?.spec.nodes && (
+          <div className="dk-card" style={{ marginBottom: 22 }}>
+            <div className="dk-card__head">
+              <span className="dk-card__label">the chain it found</span>
+              <span className="dk-card__meta">links from 10 days of pyth history · not registered yet</span>
+            </div>
+            <ChainGraph
+              nodes={draft.spec.nodes.map((n) => ({ id: n.id, label: n.label, parent: n.parent, window: n.window }))}
+              links={Object.fromEntries(
+                draft.links.map((l) => {
+                  const to = draft.spec.nodes!.find((n) => n.label === l.to);
+                  return [to?.id ?? l.to, { yes: l.ifFromHappened, no: l.otherwise, weak: !l.supported, note: `z ${l.z} · n ${l.samples[0]}` }];
+                }),
+              )}
+            />
+            <p className="dk-card__foot">Tiles have no price yet: the AI forecasters set the opening odds after launch. A striped rail is a weak link; history does not clearly back it.</p>
+          </div>
+        )}
 
         <div className="dk-grid2">
           <div className="dk-stack">
