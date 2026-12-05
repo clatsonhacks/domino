@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { hourlyCryptoChain } from "@domino/core";
 import { createApi } from "./api.js";
 import { createRuntime } from "./runtime.js";
+import { setupHedera, setupWallets } from "./setup.js";
 import { runSim } from "./sim.js";
 
 const HELP = `domino <command>
@@ -20,11 +21,15 @@ const HELP = `domino <command>
   daemon [intervalSec]       run every step on a schedule (default 30s) and keep an hourly chain queued
   api [port]                 serve the dashboard API (default API_PORT or 8787)
   sim [port]                 local simulation network: in-memory HCS, synthetic market, fast chains
+  setup:wallets              generate Base Sepolia wallets (treasury roles + agent payees) into .env (offline)
+  setup:hedera               create all Hedera testnet accounts from the operator and write keys (.env, .domino/)
 `;
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (!cmd || cmd === "help" || cmd === "--help") return void console.log(HELP);
+  if (cmd === "setup:wallets") return void (await setupWallets());
+  if (cmd === "setup:hedera") return void (await setupHedera());
   if (cmd === "sim") return void (await runSim({ port: args[0] ? Number(args[0]) : undefined }));
   const needsModel = cmd === "chain:forecast" || cmd === "daemon";
   const rt = await createRuntime({ model: needsModel ? undefined : null });

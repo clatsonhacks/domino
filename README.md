@@ -58,7 +58,14 @@ The sim runs the real pipeline on an in-memory HCS and a synthetic market with b
 cp .env.example .env    # Hedera operator, Pyth API key, Anthropic credentials, Base Sepolia keys
 ```
 
-Agent accounts go in `.domino/agent-keys.json` (never committed):
+Then generate everything else from your operator account (keys go to git-ignored `.env` and `.domino/`, never printed):
+
+```bash
+node packages/services/dist/cli.js setup:wallets   # Base Sepolia: owner/settler/approver/recovery + one payee per agent (offline)
+node --env-file=.env packages/services/dist/cli.js setup:hedera    # Hedera testnet: 4 agents, resolver, grader, trader, co-signer, 2-of-2 trader vault, USDC association
+```
+
+Both are idempotent. `setup:hedera` writes `.domino/agent-keys.json` in this shape (you can also write it by hand):
 
 ```json
 {
