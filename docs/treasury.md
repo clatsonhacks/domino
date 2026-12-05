@@ -195,7 +195,7 @@ pnpm --filter @domino/treasury start approve-ready
 | Role config batch | [0x5ab4e16c…](https://sepolia.basescan.org/tx/0x5ab4e16ce1e7d42f5a36dba68b2dac8b6d89ceb0f396572dfd3fde3123115af2) |
 | Payee registration (4 payees) | [0xfa8519a2…](https://sepolia.basescan.org/tx/0xfa8519a252915196aada1dd64f0a97da4e30058a7692b37eefdc5faa840c1792) · [0xe889abf0…](https://sepolia.basescan.org/tx/0xe889abf055abe53a5f08a45058449bc4ce96bd864980270984b84ed08adc4cac) · [0x81754310…](https://sepolia.basescan.org/tx/0x81754310c14d1c7f451501b48f9675b743781c11570575e65d082468216e31d3) · [0xf40e5796…](https://sepolia.basescan.org/tx/0xf40e579698c0f2f67105fe279d4fbe3e06a02eb0c688c962c8eabf08e14f8456) |
 | Allowed: request #7 (5 USDC to a registered payee, timelocked) | [0xdf343c5c…](https://sepolia.basescan.org/tx/0xdf343c5c317b43633115a17074cbddbee487984615e26ff4e566f97315e28bb7) |
-| Allowed: approval | After the release time, 2026-12-06 11:58 UTC; the daemon approves it. **The vault must hold USDC by then.** |
+| Allowed: approval | After the release time, 2026-12-06 11:58 UTC; the daemon approves it. The vault holds 20 USDC (funded 2026-12-05). |
 | Rejected: early approval of #7 (`BeforeReleaseTime`) | [0xcda34f97…](https://sepolia.basescan.org/tx/0xcda34f979c128916f3b9bd2a1b14121aa36c550a90838a7f5df2c59f0c723993) |
 | Rejected: wrong role (`NoPermission`) | [0x3f9c876c…](https://sepolia.basescan.org/tx/0x3f9c876cb419c3c03d69502015c7376e3578e3c2d0720d1d15dfb2f235efe7c1) |
 | Pending rejection: unregistered payee, request #8 (vault will revert `NotPayee` at approval) | [0x8c8fffca…](https://sepolia.basescan.org/tx/0x8c8fffca9e752376dd46f6642e7486b6809d1028a86d956d9e6b591ddc07a267) |

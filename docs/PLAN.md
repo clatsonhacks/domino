@@ -118,7 +118,7 @@ A validator agent reviewed the whole protocol. Everything critical and high is f
 | Resolver / grader | `0.0.11744087` / `0.0.11744088` |
 | Trader / co-signer / 2-of-2 trade vault | `0.0.11744090` / `0.0.11744092` / `0.0.11744093` (USDC associated) |
 | Base Sepolia wallets | Generated: owner, settler, approver, recovery, and 4 agent payees (`.env`, `.domino/wallets.json`); funded on Base Sepolia (owner bridged from Ethereum Sepolia) |
-| Treasury (Base Sepolia) | **Deployed.** Governed Account `0xd878…13A5`, PayoutVault `0x1BBc…eDb9`, roles and guard configured, 4 payees registered; on-chain rejections recorded (`BeforeReleaseTime`, `NoPermission`); requests #7 (allowed), #8 and #9 (vault rejections) queued behind the 24-hour timelock. See `docs/treasury.md`. |
+| Treasury (Base Sepolia) | **Deployed.** Governed Account `0xd878…13A5`, PayoutVault `0x1BBc…eDb9`, roles and guard configured, 4 payees registered; on-chain rejections recorded (`BeforeReleaseTime`, `NoPermission`); requests #7 (allowed), #8 and #9 (vault rejections) queued behind the 24-hour timelock; vault funded with 20 USDC. See `docs/treasury.md`. |
 
 **Tests:** core 25, oracle 13, hedera 11, agents 8, services 7, trader 94, treasury 31, web 30, Foundry 12. **231 in total, all passing.**
 
@@ -148,7 +148,6 @@ The Pyth Terminal page showed the free plan cannot generate API keys; the key no
 | Item | Why |
 |---|---|
 | (Already provided: Hedera operator, Pyth key, Groq key.) | |
-| Test USDC to the vault `0x1BBc2dB77f2f3DFCc7D66A35BdfBA332780cDeb9` (faucet.circle.com or the Coinbase faucet, network Base Sepolia), at least 10 USDC, **before 2026-12-06 11:58 UTC** | Request #7 pays 5 USDC when its timelock ends; without balance the payout fails |
 | CPI chain threshold and Kalshi ticker | Register the CPI chain (Dec 10) |
 
 ### 4.3 Engineering backlog (no keys needed)
