@@ -18,7 +18,7 @@ spec fixed on HCS               grade per link vs baseline ──► reward spli
 ```
 
 1. **Register.** A chain spec (nodes, data sources, thresholds, windows) is posted to a new HCS topic. It cannot change afterwards.
-2. **Forecast.** Four Claude specialists (policy, rates, FX, crypto) research with web search, draft a full chain forecast with structured outputs, get reviewed by a critic, and revise. A statistical **baseline** replays the chain's exact rules over recent Pyth history to get base rates and conditional rates.
+2. **Forecast.** Four LLM specialists (policy, rates, FX, crypto) draft a full chain forecast with structured outputs from the statistical evidence, get reviewed by a critic, and revise. The default model is `openai/gpt-oss-120b` on Groq; Claude (with web research) is supported too. A statistical **baseline** replays the chain's exact rules over recent Pyth history to get base rates and conditional rates.
 3. **Commit.** Each agent commits `sha256(canonical({forecast, salt}))` from its **own** Hedera account before the deadline.
 4. **Reveal** after the deadline. Reveals that do not match the commit are ignored.
 5. **Resolve.** The resolver account posts one resolution per node with the oracle evidence (Pyth signed-update hashes, Kalshi snapshots, BLS index levels). `invalid` is final; nobody can retry until a convenient print appears.
@@ -85,7 +85,7 @@ $D daemon                                  # forecasts, commits, reveals, resolv
 $D api                                     # dashboard API
 ```
 
-Claude credentials: `ant auth login` (or set `ANTHROPIC_API_KEY`). The model defaults to `claude-opus-5-5` (`DOMINO_MODEL` to override); set `DOMINO_SKIP_RESEARCH=1` to skip web search.
+LLM: set `GROQ_API_KEY` (model `openai/gpt-oss-120b`, no web search, so research is skipped) or use Claude with `ANTHROPIC_API_KEY` / `ant auth login` (`DOMINO_LLM=claude`; defaults to `claude-opus-5-5`, `DOMINO_MODEL` to override).
 
 Before registering the CPI chain, set the `cpi_hot` threshold to the consensus estimate and the Kalshi market ticker.
 
@@ -94,12 +94,12 @@ Before registering the CPI chain, set the `cpi_hot` threshold to the consensus e
 | What | Link |
 |---|---|
 | Agent registry (self-registrations of the 4 specialists, the baseline and the trader) | [topic 0.0.11744097](https://hashscan.io/testnet/topic/0.0.11744097) |
-| FOMC chain, Dec 9, 2026 (spec registered; commits, reveals, resolutions and grades land here) | [topic 0.0.11744112](https://hashscan.io/testnet/topic/0.0.11744112) |
+| FOMC chain, Dec 9, 2026: USD/JPY → gold → BTC → ETH (spec registered; commits, reveals, resolutions and grades land here) | [topic 0.0.11744550](https://hashscan.io/testnet/topic/0.0.11744550) |
 | Specialist accounts | [policy-hawk 0.0.11744083](https://hashscan.io/testnet/account/0.0.11744083) · [rates-desk 0.0.11744084](https://hashscan.io/testnet/account/0.0.11744084) · [fx-macro 0.0.11744085](https://hashscan.io/testnet/account/0.0.11744085) · [crypto-flow 0.0.11744086](https://hashscan.io/testnet/account/0.0.11744086) |
 | Resolver / grader | [0.0.11744087](https://hashscan.io/testnet/account/0.0.11744087) / [0.0.11744088](https://hashscan.io/testnet/account/0.0.11744088) |
 | Trader / 2-of-2 trade vault | [0.0.11744090](https://hashscan.io/testnet/account/0.0.11744090) / [0.0.11744093](https://hashscan.io/testnet/account/0.0.11744093) |
 
-Pyth prices can come from the hosted Pyth Pro MCP server with the free plan's access token (`PYTH_PRO_ACCESS_TOKEN`): prices are 15 minutes delayed, so price nodes resolve 16 minutes after their window closes, and the client stays within the plan's rate limits (5 lookups a minute, 30 an hour) by batching feeds and using candles for history.
+Pyth prices come straight from Hermes with the Pyth Pro key (real-time, with signed updates whose hash goes into the resolution evidence). The key reads BTC, ETH, SOL, gold, silver, EUR/USD and USD/JPY, but **not** HBAR, US rates or the dollar index, so chains use only readable feeds and `chain:register` refuses the rest. The first FOMC chain (topic 0.0.11744112, which used US 2Y, DXY and HBAR) was retired for that reason; the live one is USD/JPY → gold → BTC → ETH.
 
 ## Rules the code enforces
 
@@ -125,4 +125,5 @@ pnpm test:contracts     # Foundry
 
 - Judgment nodes are refused at registration; multi-resolver voting is not built.
 - Kalshi shifts are resolved from resolver snapshots at the window boundaries (hashed into the evidence), not from an exchange-signed source.
-- Pyth Hermes requires an API key since the Aug 26, 2026 Core upgrade.
+- Pyth Hermes requires an API key since the Aug 26, 2026 Core upgrade, and each key is limited to the feeds in its plan.
+- Evidence history is short (about 7 samples per node over 10 days for multi-hour chains), so the baseline falls back to base rates for most conditionals.

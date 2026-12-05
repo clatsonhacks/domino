@@ -7,3 +7,4 @@ export * from "./claude.js";
 export * from "./consensus.js";
 export * from "./round.js";
 export * from "./keystore.js";
+export * from "./groq.js";

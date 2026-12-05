@@ -1,6 +1,6 @@
 # Domino: status and plan
 
-Last updated: 2026-12-05. Repo: `github.com/clatsonhacks/domino`. Head: `4f01f34`.
+Last updated: 2026-12-05. Repo: `github.com/clatsonhacks/domino`. Head: see `git log`.
 
 This is the single place for what is built, what is in progress, and what is next. It also lays out the next big step: **turning Domino into a prediction market where anyone can create a market and Domino links the events behind it**.
 
@@ -38,8 +38,9 @@ The full concept is in [idea.md](../idea.md) and the dashboard design in [design
 
 | Item | State |
 |---|---|
-| Pyth via hosted MCP (`PythMcpClient`) | Done, with unit tests. Not yet tested against the real server, because it needs your token. Uses batched historical lookups, one candle call per feed for history, a client-side rate limiter, a cache, and records the response hash as evidence. |
-| Pyth via Hermes (`PythClient`) | Done. Kept only as a fallback; **we use MCP only** (see §4.1). |
+| Pyth via Hermes (`PythClient`) | Done and **tested live with your key**: real-time prices and `at(t)` history with signed updates; the signed update's hash is the resolution evidence. This is the default source. |
+| Pyth via hosted MCP (`PythMcpClient`) | Done, tested live, kept as an option (unsigned, slower): set `PYTH_PRO_ACCESS_TOKEN` to use it. |
+| Entitlement guard | Done. `chain:register` refuses chains with feeds the key cannot read. |
 | Kalshi | Done. Implied probability, with snapshots at window boundaries. |
 | BLS CPI | Done. Year-on-year from index levels with exact rounding; throttled replies are detected. |
 | Price-node resolver | Done. Stale or low-confidence prints make the node invalid, never a guess. |
@@ -50,7 +51,8 @@ The full concept is in [idea.md](../idea.md) and the dashboard design in [design
 |---|---|
 | Evidence | Done. Replays the chain's exact rules over recent price history to get base rates and conditional rates. |
 | Statistical baseline | Done. Laplace-smoothed; needs at least 5 samples before trusting a conditional rate. Kalshi-shift nodes are handled correctly. |
-| 4 Claude specialists + critic | Done. policy-hawk, rates-desk, fx-macro and crypto-flow each research (web search), draft (structured output), get reviewed by the critic, and revise. Refusals become abstentions. |
+| 4 specialists + critic | Done. policy-hawk, rates-desk, fx-macro and crypto-flow each draft (structured output), get reviewed by the critic, and revise. Refusals become abstentions. |
+| LLM backends | Done. **Groq** (`openai/gpt-oss-120b`, strict JSON schema output, waits out 429s) is the default; Claude is supported too. Tested live: a full round (4 drafts, critic, 4 revisions) took about 3 minutes. Groq has no web-search model on this account, so research is skipped. |
 | Pooling | Done. Log-odds pooling weighted by track record, with a disagreement measure. |
 | Commit store | Done. Atomic writes of sealed forecasts and salts. |
 
@@ -110,7 +112,8 @@ A validator agent reviewed the whole protocol. Everything critical and high is f
 |---|---|
 | Operator | `0.0.10452591` |
 | Agent registry topic | [`0.0.11744097`](https://hashscan.io/testnet/topic/0.0.11744097): 6 self-registrations confirmed |
-| FOMC chain topic (Dec 9, 2026) | [`0.0.11744112`](https://hashscan.io/testnet/topic/0.0.11744112): spec registered, ledger rebuilds from the mirror node |
+| FOMC chain topic (Dec 9, 2026): USD/JPY → gold → BTC → ETH | [`0.0.11744550`](https://hashscan.io/testnet/topic/0.0.11744550): spec registered, ledger rebuilds from the mirror node |
+| Retired FOMC chain (US 2Y → DXY → BTC → HBAR) | [`0.0.11744112`](https://hashscan.io/testnet/topic/0.0.11744112): uses feeds the Pyth key cannot read, so it is not run (HCS records cannot be deleted) |
 | Specialists | `0.0.11744083` – `0.0.11744086` |
 | Resolver / grader | `0.0.11744087` / `0.0.11744088` |
 | Trader / co-signer / 2-of-2 trade vault | `0.0.11744090` / `0.0.11744092` / `0.0.11744093` (USDC associated) |
@@ -124,42 +127,26 @@ A validator agent reviewed the whole protocol. Everything critical and high is f
 
 | Item | What is left |
 |---|---|
-| Pyth MCP live check | Needs `PYTH_PRO_ACCESS_TOKEN`. Then: call `get_symbols` with the token to see which feeds the free key is entitled to, make one real `get_historical_price` call, and confirm the field names our parser expects (`display_price`, `feedUpdateTimestamp` in microseconds). |
-| FOMC chain run (Dec 9) | The daemon must be running by **Dec 9 17:30 UTC** (forecast lead of 60 minutes before the 18:30 deadline). It needs the Pyth token and `ANTHROPIC_API_KEY`. |
-
----
+| FOMC chain run (Dec 9) | The daemon must be running by **Dec 9, 17:30 UTC** (forecast lead of 60 minutes before the 18:30 deadline). Pyth and Groq are ready; nothing else blocks it. The daemon has not been started yet. |
+| Evidence depth | Only ~7 history samples per node for multi-hour chains (weekend gaps, and asking Hermes for more than ~240 samples came back empty, probably a rate limit). Options: cache samples across runs, use shorter windows. |
 
 ## 4. Pending
 
-### 4.1 Pyth: MCP only, free plan
+### 4.1 Pyth (direct Hermes, with the Pyth Pro key)
 
-We use only the hosted Pyth MCP server (`https://mcp.pyth.network/mcp`) with the free plan's key.
+The Pyth Terminal page showed the free plan cannot generate API keys; the key now in `.env` works. Verified 2026-12-05:
 
-- **How to get the key:** sign up for a free Pyth Terminal account at app.pyth.com, log in, then click **"View your API key"**. Put it in `.env` as `PYTH_PRO_ACCESS_TOKEN`.
-- **How we send it:** as `Authorization: Bearer <key>`. It is never sent to a browser; the dashboard's price ticker must go through our backend.
-- **Free plan, as shown in the user's account:**
-  - **15-minute delayed** prices. The resolver already waits 16 minutes after a window closes.
-  - **30 days of history.** Evidence uses up to 10 days.
-  - **Rate limits** of about 5 lookups a minute and 30 an hour (third-party listing). The client already rate-limits itself.
-- **Entitlements are per key.** If the free key does not include `rates` (US 2Y) or `fx` (DXY), the FOMC chain's first two nodes cannot resolve from Pyth. The fallback, in order:
-  1. Replace them with Kalshi nodes (Pyth MCP even lists a `kalshi` asset type).
-  2. Use crypto-only chains (BTC → HBAR, ETH → HBAR).
-  3. Ask Pyth for a key that includes rates and FX.
-- **MCP prices are not signed.** The evidence posted to HCS is the hash of the MCP response, so trust rests on the resolver account, as it already does for Kalshi. This is written in the trust model.
-
-| Task | Size |
-|---|---|
-| Make MCP the default and only configured source: drop `PYTH_API_KEY` from the docs, keep Hermes only as a code fallback | Small |
-| Entitlement check at startup: refuse to register a chain whose feeds the key cannot read | Small |
-| Dashboard price ticker via a backend `/api/prices` that uses MCP (budgeted to 1 call a minute) | Small |
-| Watch the rate budget: per chain, evidence ≈ 1 call per feed, resolution ≈ 2 per node. Hourly crypto chains plus FOMC fit within 30 an hour, but turn hourly chains off while FOMC is resolving | Small |
+- **Direct API beats MCP:** Hermes with `Authorization: Bearer <key>` returns real-time prices and signed updates (MCP is unsigned and rate limited). Direct is the default; MCP stays as an option.
+- **Readable feeds:** BTC, ETH, SOL, DOGE, XRP, BNB, HYPE (and a few more crypto); XAU, XAG; EUR/USD, USD/JPY, USD/CNH; QQQ, TSLA, VOO.
+- **Not readable:** HBAR, US 2Y/10Y and other rates, the dollar index, commodities (403 "not entitled"). Asking Pyth to add them is the only way to chain through those.
+- **Consequences:** the FOMC chain became USD/JPY → gold → BTC → ETH, the CPI spec uses EUR/USD and BTC, and the hourly chain follows BTC with ETH. The trader still trades HBAR on SaucerSwap, using BTC as the proxy node.
+- **Still to do:** the dashboard price ticker through a backend `/api/prices` (the key must never reach a browser); cache history samples; check Hermes rate limits under a full daemon load.
 
 ### 4.2 Needs the user
 
 | Item | Why |
 |---|---|
-| `PYTH_PRO_ACCESS_TOKEN` | Prices: evidence, resolution, and the dashboard ticker |
-| `ANTHROPIC_API_KEY` | The 4 specialists and the critic |
+| (Already provided: Hedera operator, Pyth key, Groq key.) | |
 | Base Sepolia ETH to owner `0x5AF7…94F6`, settler `0x5815…bfCf` and approver `0x8dD5…084D` | Treasury bootstrap (owner ~16.3M gas) |
 | Test USDC (faucet.circle.com, Base Sepolia) to the vault after bootstrap | Payouts |
 | CPI chain threshold and Kalshi ticker | Register the CPI chain (Dec 10) |

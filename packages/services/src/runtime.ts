@@ -1,4 +1,4 @@
-import { ClaudeForecastModel, type ForecastModel } from "@domino/agents";
+import { ClaudeForecastModel, GroqForecastModel, type ForecastModel } from "@domino/agents";
 import { BlsClient, KalshiClient, PythClient, PythMcpClient, type PriceSource } from "@domino/oracle";
 import { openTreasury } from "@domino/treasury";
 import { loadConfig, type Config } from "./config.js";
@@ -49,7 +49,11 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
       approveReady: () => t.client.approveReady(),
     };
   }
-  const model = opts.model === null ? undefined : (opts.model ?? new ClaudeForecastModel());
+  const llm = e.DOMINO_LLM ?? (e.GROQ_API_KEY ? "groq" : "claude");
+  const model =
+    opts.model === null
+      ? undefined
+      : (opts.model ?? (llm === "groq" ? new GroqForecastModel({ apiKey: e.GROQ_API_KEY, model: e.GROQ_MODEL }) : new ClaudeForecastModel()));
   const domino = new Domino({
     config,
     store,

@@ -32,6 +32,12 @@ const Env = z.object({
   /** Trading agent's Hedera account (registered on the registry so its trade messages are attributable). */
   TRADER_ACCOUNT_ID: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
   TRADER_KEY: z.string().optional(),
+  /** Forecasting LLM: "groq" or "claude". Default: groq when GROQ_API_KEY is set, else claude. */
+  DOMINO_LLM: z.enum(["groq", "claude"]).optional(),
+  GROQ_API_KEY: z.string().optional(),
+  GROQ_MODEL: z.string().optional(),
+  /** Second leg of the hourly BTC chain the daemon keeps queued: HBAR needs a Pyth plan that includes it. */
+  HOURLY_FOLLOWER: z.enum(["HBAR", "ETH", "SOL"]).optional(),
   /** Links an agent must be graded on before it is paid (default 8). */
   REWARD_MIN_LINKS: z.coerce.number().int().min(0).optional(),
   /** Shrinkage prior, in links, on cumulative skill (default 12). */

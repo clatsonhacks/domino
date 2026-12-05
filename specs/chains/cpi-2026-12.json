@@ -14,7 +14,10 @@
         "comparator": ">=",
         "value": 3.0
       },
-      "window": { "start": "2026-12-10T13:30:00Z", "end": "2026-12-10T13:35:00Z" }
+      "window": {
+        "start": "2026-12-10T13:30:00Z",
+        "end": "2026-12-10T13:35:00Z"
+      }
     },
     {
       "id": "jan_cut_odds_down",
@@ -27,35 +30,50 @@
         "direction": "down",
         "minChangePp": 5
       },
-      "window": { "start": "2026-12-10T13:35:00Z", "end": "2026-12-10T15:30:00Z" }
+      "window": {
+        "start": "2026-12-10T13:35:00Z",
+        "end": "2026-12-10T15:30:00Z"
+      }
     },
     {
-      "id": "dxy_up",
-      "label": "Dollar index up >= 0.15% in the next 90 minutes",
+      "id": "eurusd_down",
+      "label": "EUR/USD down >= 0.15% in the next 90 minutes (dollar up)",
       "parent": "jan_cut_odds_down",
-      "linkType": "cut_odds->dxy",
+      "linkType": "cut_odds->eurusd",
       "source": {
         "kind": "pyth_move",
-        "feedId": "0x710afe0041a07156bfd71971160c78a326bf8121403e0d4e140d06bea0353b7f",
-        "symbol": "FX.USDXY",
-        "direction": "up",
-        "threshold": { "unit": "pct", "value": 0.15 }
+        "feedId": "0xa995d00bb36a63cef7fd2c287dc105fc8f3d93779f062f09551b0af3e81ec30b",
+        "symbol": "FX.EUR/USD",
+        "direction": "down",
+        "threshold": {
+          "unit": "pct",
+          "value": 0.15
+        }
       },
-      "window": { "start": "2026-12-10T15:30:00Z", "end": "2026-12-10T17:00:00Z" }
+      "window": {
+        "start": "2026-12-10T15:30:00Z",
+        "end": "2026-12-10T17:00:00Z"
+      }
     },
     {
-      "id": "hbar_down",
-      "label": "HBAR down >= 1.5% in the next 4 hours",
-      "parent": "dxy_up",
-      "linkType": "dxy->hbar",
+      "id": "btc_down",
+      "label": "BTC down >= 0.75% in the next 4 hours",
+      "parent": "eurusd_down",
+      "linkType": "eurusd->btc",
       "source": {
         "kind": "pyth_move",
-        "feedId": "0x3728e591097635310e6341af53db8b7ee42da9b3a8d918f9463ce9cca886dfbd",
-        "symbol": "Crypto.HBAR/USD",
+        "feedId": "0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
+        "symbol": "Crypto.BTC/USD",
         "direction": "down",
-        "threshold": { "unit": "pct", "value": 1.5 }
+        "threshold": {
+          "unit": "pct",
+          "value": 0.75
+        }
       },
-      "window": { "start": "2026-12-10T17:00:00Z", "end": "2026-12-10T21:00:00Z" }
+      "window": {
+        "start": "2026-12-10T17:00:00Z",
+        "end": "2026-12-10T21:00:00Z"
+      }
     }
   ]
 }

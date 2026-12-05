@@ -9,14 +9,21 @@ const MIN = 60_000;
  * Crypto trades 24/7, so this chain can run every hour and produces
  * the volume of graded links that single macro events cannot.
  */
-export function hourlyCryptoChain(startMs: number, opts: { btcPct?: number; hbarPct?: number } = {}): ChainSpec {
+export function hourlyCryptoChain(
+  startMs: number,
+  opts: { btcPct?: number; hbarPct?: number; follower?: "HBAR" | "ETH" | "SOL" } = {},
+): ChainSpec {
   const btcPct = opts.btcPct ?? 0.4;
-  const hbarPct = opts.hbarPct ?? 0.6;
+  const follower = opts.follower ?? "HBAR";
+  // HBAR is not on every Pyth plan; ETH and SOL are, and move more than BTC.
+  const hbarPct = opts.hbarPct ?? (follower === "HBAR" ? 0.6 : 0.5);
+  const f = follower.toLowerCase();
+  const fSymbol = `Crypto.${follower}/USD` as const;
   const t0 = startMs;
-  const id = `hourly-btc-hbar-${new Date(t0).toISOString().slice(0, 13).replace(/[-T:]/g, "")}`;
+  const id = `hourly-btc-${f}-${new Date(t0).toISOString().slice(0, 13).replace(/[-T:]/g, "")}`;
   return parseChainSpec({
     id,
-    title: "BTC move -> HBAR follows (hourly)",
+    title: `BTC move -> ${follower} follows (hourly)`,
     commitDeadline: iso(t0),
     nodes: [
       {
@@ -34,14 +41,14 @@ export function hourlyCryptoChain(startMs: number, opts: { btcPct?: number; hbar
         window: { start: iso(t0), end: iso(t0 + 30 * MIN) },
       },
       {
-        id: "hbar_up",
-        label: `HBAR up >= ${hbarPct}% in the following 30 min`,
+        id: `${f}_up`,
+        label: `${follower} up >= ${hbarPct}% in the following 30 min`,
         parent: "btc_up",
-        linkType: "btc->hbar",
+        linkType: `btc->${f}`,
         source: {
           kind: "pyth_move",
-          feedId: PYTH_FEEDS["Crypto.HBAR/USD"],
-          symbol: "Crypto.HBAR/USD",
+          feedId: PYTH_FEEDS[fSymbol],
+          symbol: fSymbol,
           direction: "up",
           threshold: { unit: "pct", value: hbarPct },
         },

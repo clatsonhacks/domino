@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
-import { hourlyCryptoChain } from "@domino/core";
+import { ENTITLED_FEEDS, hourlyCryptoChain, parseChainSpec, PYTH_FEEDS } from "@domino/core";
 import { createApi } from "./api.js";
 import { createRuntime } from "./runtime.js";
 import { setupHedera, setupWallets } from "./setup.js";
@@ -46,7 +46,9 @@ async function main() {
         break;
       case "chain:register": {
         if (!args[0]) throw new Error("usage: chain:register <spec.json>");
-        const e = await domino.registerChain(JSON.parse(await readFile(args[0], "utf8")));
+        const spec = parseChainSpec(JSON.parse(await readFile(args[0], "utf8")));
+        assertEntitled(spec);
+        const e = await domino.registerChain(spec);
         console.log(`${e.chainId} -> topic ${e.topicId} (seq ${e.registerSeq})`);
         console.log(`https://hashscan.io/${config.env.HEDERA_NETWORK}/topic/${e.topicId}`);
         break;
@@ -54,7 +56,7 @@ async function main() {
       case "chain:hourly": {
         const hours = Number(args[0] ?? 2);
         const start = Math.ceil(Date.now() / 3_600_000) * 3_600_000 + (hours - 1) * 3_600_000;
-        const e = await domino.registerChain(hourlyCryptoChain(start));
+        const e = await domino.registerChain(hourlyCryptoChain(start, { follower: config.env.HOURLY_FOLLOWER ?? "ETH" }));
         console.log(`${e.chainId} -> topic ${e.topicId}`);
         break;
       }
@@ -120,7 +122,7 @@ async function main() {
   async function ensureHourly() {
     for (const h of [2, 3]) {
       const start = Math.ceil(Date.now() / 3_600_000) * 3_600_000 + (h - 1) * 3_600_000;
-      const spec = hourlyCryptoChain(start);
+      const spec = hourlyCryptoChain(start, { follower: config.env.HOURLY_FOLLOWER ?? "ETH" });
       if (await store.chain(spec.id)) continue;
       try {
         await domino.registerChain(spec);
@@ -128,6 +130,23 @@ async function main() {
         console.error(`hourly ${spec.id}: ${(e as Error).message}`);
       }
     }
+  }
+}
+
+/**
+ * Refuse a chain that uses a Pyth feed this project's key cannot read: it would be registered
+ * on HCS (where it can never be edited) and then fail to forecast or resolve.
+ * Set PYTH_ALLOW_UNENTITLED=1 for a key with a wider plan.
+ */
+function assertEntitled(spec: ReturnType<typeof parseChainSpec>): void {
+  if (process.env.PYTH_ALLOW_UNENTITLED === "1") return;
+  const ok = new Set(ENTITLED_FEEDS.map((s) => PYTH_FEEDS[s].toLowerCase()));
+  const bad = spec.nodes.filter((n) => n.source.kind === "pyth_move" && !ok.has(n.source.feedId.toLowerCase()));
+  if (bad.length > 0) {
+    throw new Error(
+      `chain ${spec.id} uses Pyth feeds this key cannot read: ${bad.map((n) => (n.source.kind === "pyth_move" ? n.source.symbol : n.id)).join(", ")}. ` +
+        `Readable: ${ENTITLED_FEEDS.join(", ")}. (PYTH_ALLOW_UNENTITLED=1 to override)`,
+    );
   }
 }
 
