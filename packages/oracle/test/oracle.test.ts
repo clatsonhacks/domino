@@ -35,7 +35,7 @@ describe("PythClient", () => {
     expect(p!.publishTime).toBe(1000);
     expect(p!.updateHash).toMatch(/^[0-9a-f]{64}$/);
     expect(calls[0]).toContain("/v2/updates/price/1000?ids[]=3728e591");
-    expect(calls[0]).toContain('"x-api-key":"k"');
+    expect(calls[0]).toContain('"Authorization":"Bearer k"');
   });
 
   it("explains an auth failure", async () => {

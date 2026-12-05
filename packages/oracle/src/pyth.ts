@@ -10,11 +10,6 @@ export type FetchLike = (url: string, init?: { headers?: Record<string, string> 
 export interface PythClientOptions {
   baseUrl?: string;
   apiKey?: string;
-  /**
-   * Header used to send the API key. Hermes has required a key since Aug 2026;
-   * confirm the header name in Pyth's docs for your key type.
-   */
-  apiKeyHeader?: string;
   fetch?: FetchLike;
 }
 
@@ -50,7 +45,8 @@ export class PythClient {
 
   constructor(opts: PythClientOptions = {}) {
     this.baseUrl = (opts.baseUrl ?? "https://hermes.pyth.network").replace(/\/$/, "");
-    this.headers = opts.apiKey ? { [opts.apiKeyHeader ?? "x-api-key"]: opts.apiKey } : {};
+    // Hermes has required an API key since the Aug 26, 2026 Pyth Core upgrade, sent as a bearer token.
+    this.headers = opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {};
     this.fetchImpl = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
   }
 
@@ -62,6 +58,41 @@ export class PythClient {
   /** Prints at (the first publish time at or after) a unix timestamp in seconds. */
   async at(feedIds: string[], unixSec: number): Promise<PythPrint[]> {
     return this.get(`/v2/updates/price/${Math.floor(unixSec)}?${this.idsQuery(feedIds)}`, feedIds);
+  }
+
+  /**
+   * Sampled history: one print per `stepSec` between `fromSec` and `toSec` for each feed.
+   * Hermes has no candle endpoint, so this samples /v2/updates/price/{t}. Samples that fail
+   * (e.g. market closed) are skipped rather than failing the whole series.
+   */
+  async history(
+    feedIds: string[],
+    fromSec: number,
+    toSec: number,
+    stepSec: number,
+    concurrency = 6,
+  ): Promise<Record<string, PythPrint[]>> {
+    if (stepSec <= 0 || toSec <= fromSec) throw new Error("bad history range");
+    const times: number[] = [];
+    for (let t = fromSec; t <= toSec; t += stepSec) times.push(t);
+    const out: Record<string, PythPrint[]> = Object.fromEntries(feedIds.map((id) => [`0x${strip0x(id)}`, []]));
+    let next = 0;
+    const worker = async () => {
+      while (next < times.length) {
+        const t = times[next++]!;
+        try {
+          for (const p of await this.at(feedIds, t)) out[p.feedId]!.push(p);
+        } catch {
+          /* skip missing sample */
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, times.length) }, worker));
+    for (const k of Object.keys(out)) {
+      const seen = new Set<number>();
+      out[k] = out[k]!.sort((a, b) => a.publishTime - b.publishTime).filter((p) => !seen.has(p.publishTime) && seen.add(p.publishTime));
+    }
+    return out;
   }
 
   private idsQuery(feedIds: string[]): string {
