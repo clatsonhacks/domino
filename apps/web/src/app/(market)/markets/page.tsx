@@ -1,0 +1,53 @@
+"use client";
+
+import { useState } from "react";
+import MarketRow from "@/components/dk/MarketRow";
+import { Facts, PageHead } from "@/components/dk/Page";
+import { useMarkets } from "@/lib/markets";
+
+const FILTERS = ["all", "open", "settled", "hedera", "base"] as const;
+
+export default function MarketsPage() {
+  const { data, error, isLoading } = useMarkets();
+  const [f, setF] = useState<(typeof FILTERS)[number]>("all");
+  const all = (data ?? []).filter((m) => m.chain);
+  const rows = all
+    .filter((m) => (f === "open" ? m.view.status === "Open" : f === "settled" ? m.view.status === "Settled" : f === "hedera" ? m.network === "hedera-testnet" : f === "base" ? m.network === "base-sepolia" : true))
+    .sort((a, b) => (a.view.status === "Open" ? -1 : 0) - (b.view.status === "Open" ? -1 : 0));
+  return (
+    <section className="dk-page">
+      <div className="dk-container">
+        <PageHead
+          label="markets"
+          title="Linked events,"
+          accent="priced together."
+          lede="Every market is a chain of up to six events with one market maker across every path. Each one opened at the AI forecasters' sealed forecast, and each event settles from Pyth prices recorded on Hedera."
+          authority={`hedera testnet · factory 0x29b5…ec12 · ${all.length} markets`}
+        />
+        <Facts
+          items={[
+            ["Listed", String(all.length)],
+            ["Open", String(all.filter((m) => m.view.status === "Open").length)],
+            ["Settled", String(all.filter((m) => m.view.status === "Settled").length)],
+            ["On Hedera", String(all.filter((m) => m.network === "hedera-testnet").length)],
+          ]}
+        />
+        <div className="dk-tabs" role="tablist" style={{ marginBottom: 22 }}>
+          {FILTERS.map((x) => (
+            <button key={x} className={f === x ? "is-on" : ""} onClick={() => setF(x)} role="tab" aria-selected={f === x}>
+              {x}
+            </button>
+          ))}
+        </div>
+        {error && <p className="dk-warn">{error.message}</p>}
+        {isLoading && <p className="dk-thinking">reading markets from hedera</p>}
+        <ul className="dk-list">
+          {rows.map((m) => (
+            <MarketRow key={`${m.network}:${m.address}`} m={m} />
+          ))}
+        </ul>
+        {!isLoading && rows.length === 0 && <p className="dk-note">No markets in this view.</p>}
+      </div>
+    </section>
+  );
+}

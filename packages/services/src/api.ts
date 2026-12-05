@@ -118,7 +118,14 @@ export function createApi(deps: ApiDeps) {
         const market = await callTool(ctx, "get_market", { market: m[1] });
         if (!market.ok) throw Object.assign(new Error(market.error), { status: 404 });
         const explain = await callTool(ctx, "explain_market", { market: m[1] });
-        return { ...(market.result as object), explanation: explain.ok ? explain.result : null };
+        const r = market.result as { chainId: string };
+        const entry = await deps.store.chain(r.chainId);
+        return {
+          ...(market.result as object),
+          explanation: explain.ok ? explain.result : null,
+          // The exact rule for each event, so the page can show how it resolves.
+          spec: entry ? { topicId: entry.topicId, commitDeadline: entry.spec.commitDeadline, nodes: entry.spec.nodes.map((n) => ({ id: n.id, label: n.label, parent: n.parent, source: n.source, window: n.window })) } : null,
+        };
       },
     ],
   ];
@@ -206,7 +213,7 @@ export function createApi(deps: ApiDeps) {
       const messages = Array.isArray(body.messages) ? (body.messages as { role: string; content: string }[]) : [];
       const clean = messages.filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string") as { role: "user" | "assistant"; content: string }[];
       if (clean.length === 0) return send(400, { error: "send at least one message" });
-      return send(200, await agentChat(agent.context(user), clean));
+      return send(200, await agentChat(agent.context(user), clean, { mode: body.mode === "create" ? "create" : undefined }));
     }
     if (url.pathname === "/api/agent/account") {
       const max = deps.maxAccountsPerDay ?? 25;

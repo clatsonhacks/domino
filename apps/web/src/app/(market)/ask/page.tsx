@@ -1,0 +1,105 @@
+"use client";
+
+import { useEffect } from "react";
+import { Account } from "@/components/dk/Account";
+import { useAgentUI } from "@/components/dk/agentStore";
+import { Composer, Thread } from "@/components/dk/Chat";
+import { Facts, PageHead } from "@/components/dk/Page";
+import { useAgentChat } from "@/components/dk/useAgentChat";
+
+const SUGGEST = [
+  "What markets are open, and what do the AI forecasters expect?",
+  "Explain why the open ETH market is priced where it is",
+  "If ETH down is under 40%, buy 3 shares of it",
+  "Set a take-profit on my position at 60%",
+  "Draft a chain behind gold rising 0.3% on Wednesday at 20:00 UTC",
+];
+
+const WONT = [
+  ["It will not spend past your limits", "Every write is checked against your agent account’s per-trade and daily caps first. Over the limit, it stops and says why."],
+  ["It will not trade without saying so", "Before a buy, sell or launch it states what it will do and the quoted cost, unless you already asked for exactly that."],
+  ["It will not invent a number", "Every price, probability and balance comes from a tool reading Hedera, never from the model’s memory."],
+  ["It will not hide what it did", "Each action is posted to the market’s Hedera topic with the transaction, so anyone can audit it."],
+];
+
+export default function AskPage() {
+  const chat = useAgentChat();
+  const setOpen = useAgentUI((s) => s.setOpen);
+  useEffect(() => setOpen(false), [setOpen]);
+  return (
+    <section className="dk-page">
+      <div className="dk-container">
+        <PageHead
+          label="ask"
+          title="Ask in words."
+          accent="It acts on Hedera."
+          lede="The Domino agent reads every market and the AI forecasters’ reasoning, drafts the chain of events behind a question, and trades or launches for you from your own agent account, inside limits you set. The same agent answers in Claude and ChatGPT over MCP."
+        />
+        <Facts
+          items={[
+            ["Tools", "14"],
+            ["Acts from", "your account"],
+            ["Limits", "25 / 100 tUSDC"],
+            ["Every action", "on Hedera"],
+          ]}
+        />
+        <div className="dk-grid2">
+          <div className="dk-card" style={{ minHeight: 560, display: "flex", flexDirection: "column" }}>
+            <div className="dk-card__head">
+              <span className="dk-card__label">ask anything</span>
+              <span className="dk-card__meta">markets · trades · new chains</span>
+            </div>
+            <div style={{ flex: 1, overflowY: "auto", maxHeight: 620, paddingRight: 4 }}>
+              <Thread
+                messages={chat.messages}
+                busy={chat.busy}
+                intro={
+                  <div>
+                    <p className="dk-card__body" style={{ marginBottom: 16 }}>
+                      Not a form. Say what you want: a question about a market, a trade, or an event you want a market on. The agent uses the same tools you could, and shows each one it used.
+                    </p>
+                    <div className="dk-steps">
+                      {SUGGEST.map((s) => (
+                        <button key={s} className="dk-chip" onClick={() => void chat.send(s)}>
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                }
+              />
+            </div>
+            <div style={{ marginTop: 18 }}>
+              <Composer onSend={(t) => void chat.send(t)} busy={chat.busy} placeholder="Will ETH fall after BTC tonight? Buy 5 shares if it’s under 30%." />
+            </div>
+          </div>
+          <div className="dk-stack">
+            <div className="dk-card">
+              <div className="dk-card__head">
+                <span className="dk-card__label">your agent account</span>
+                <span className="dk-card__meta">hedera testnet</span>
+              </div>
+              <Account />
+            </div>
+            <div className="dk-card">
+              <div className="dk-card__head">
+                <span className="dk-card__label">what it will not do</span>
+                <span className="dk-card__meta">by design</span>
+              </div>
+              <div className="dk-stack" style={{ gap: 10 }}>
+                {WONT.map(([t, d]) => (
+                  <div key={t} style={{ padding: 16, borderRadius: 16, background: "var(--surface-alt)", boxShadow: "inset 0 0 0 1px var(--hair)" }}>
+                    <div style={{ fontSize: 19, fontWeight: 500, letterSpacing: "-0.01em", marginBottom: 6 }}>{t}</div>
+                    <p className="dk-card__body" style={{ fontSize: 13 }}>
+                      {d}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,194 @@
+"use client";
+
+import Link from "next/link";
+import { Facts, PageHead, Pill } from "@/components/dk/Page";
+import { shortAddr, useMarkets } from "@/lib/markets";
+
+const HS = "https://hashscan.io/testnet";
+const BS = "https://sepolia.basescan.org";
+
+type Row = [what: string, id: string, href: string, note: string];
+
+const HEDERA: Row[] = [
+  ["Agent registry topic", "0.0.11744097", `${HS}/topic/0.0.11744097`, "6 AI agents registered themselves"],
+  ["FOMC chain topic", "0.0.11744550", `${HS}/topic/0.0.11744550`, "USD/JPY → gold → BTC → ETH, Dec 9"],
+  ["Market factory", "0x29b5…ec12", `${HS}/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12`, "deploys one LMSR market per chain"],
+  ["tUSDC", "0xd60e…a7c9", `${HS}/contract/0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9`, "test collateral with a faucet"],
+  ["Specialists", "0.0.11744083 – 86", `${HS}/account/0.0.11744083`, "four forecasters, one account each"],
+  ["Resolver / grader", "0.0.11744087 / 88", `${HS}/account/0.0.11744087`, "settles events from Pyth, scores agents"],
+];
+
+const BLOX: Row[] = [
+  ["Governed account", "0xd878…13A5", `${BS}/address/0xd8784274dB61900b9b4ff24FEBFd9aF8dd6613A5`, "Bloxchain BasicAccount: roles, guard, timelock"],
+  ["Payout vault", "0x1BBc…eDb9", `${BS}/address/0x1BBc2dB77f2f3DFCc7D66A35BdfBA332780cDeb9`, "pays agents only to registered payees, capped"],
+  ["Rejected: too early", "BeforeReleaseTime", `${BS}/tx/0xcda34f979c128916f3b9bd2a1b14121aa36c550a90838a7f5df2c59f0c723993`, "approval before the 24-hour timelock reverted"],
+  ["Rejected: wrong role", "NoPermission", `${BS}/tx/0x3f9c876cb419c3c03d69502015c7376e3578e3c2d0720d1d15dfb2f235efe7c1`, "an agent tried to request a payout"],
+];
+
+const NOT_YET: [string, string][] = [
+  ["Agent payouts on Hedera", "The treasury runs on Base Sepolia because Bloxchain is deployed there; payouts to agents settle there."],
+  ["Judgment events", "Events that need a human reading (\"Fed cuts\") are designed but not resolved; only Pyth-priced events go live."],
+  ["Wallet signing in the browser", "Trades go through your agent account and its limits. Signing with your own wallet is prepared (prepare_buy) but not wired to a wallet yet."],
+  ["Readable feeds", "HBAR, rates and DXY are not readable with the current Pyth key, so markets use crypto, metals and FX."],
+];
+
+function ProofTable({ rows }: { rows: Row[] }) {
+  return (
+    <table className="dk-table">
+      <tbody>
+        {rows.map(([what, id, href, note]) => (
+          <tr key={what}>
+            <td>
+              {what}
+              <div className="dk-muted" style={{ fontSize: 12.5, marginTop: 4 }}>
+                {note}
+              </div>
+            </td>
+            <td>
+              <a href={href} target="_blank" rel="noreferrer" className="dk-link">
+                {id} ↗
+              </a>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export default function SystemPage() {
+  const markets = useMarkets();
+  const hedera = markets.data?.filter((m) => m.network === "hedera-testnet") ?? [];
+
+  return (
+    <section className="dk-page">
+      <div className="dk-container">
+        <PageHead
+          label="system"
+          title="Nothing here is a mock."
+          accent="Check every piece."
+          lede="Every market, forecast, trade and agent action is written to Hedera. The agents' pay runs through a governed Bloxchain account that refuses what its rules do not allow. These are the live ids; open any of them."
+          authority="hedera testnet · base sepolia"
+        />
+        <Facts
+          items={[
+            ["Markets on Hedera", markets.data ? String(hedera.length) : "—"],
+            ["AI agents", "6"],
+            ["Oracle", "Pyth"],
+            ["Tests passing", "231"],
+          ]}
+        />
+
+        <div className="dk-grid2">
+          <div className="dk-stack">
+            <div className="dk-card">
+              <div className="dk-card__head">
+                <span className="dk-card__label">on hedera</span>
+                <span className="dk-card__meta">consensus + evm</span>
+              </div>
+              <ProofTable rows={HEDERA} />
+            </div>
+            <div className="dk-card">
+              <div className="dk-card__head">
+                <span className="dk-card__label">live markets</span>
+                <span className="dk-card__meta">{markets.isLoading ? "reading…" : `${hedera.length} contracts`}</span>
+              </div>
+              <table className="dk-table">
+                <tbody>
+                  {hedera.map((m) => (
+                    <tr key={m.address}>
+                      <td>
+                        <Link href={`/markets/${m.address}`} className="dk-link">
+                          {m.chain?.title ?? shortAddr(m.address)}
+                        </Link>
+                        <div style={{ marginTop: 6, display: "flex", gap: 6 }}>
+                          <Pill tone={m.view.status === "Open" ? "live" : m.view.status === "Settled" ? "good" : "quiet"}>{m.view.status.toLowerCase()}</Pill>
+                          {m.chain && (
+                            <a className="dk-pill is-link" href={`${HS}/topic/${m.chain.topicId}`} target="_blank" rel="noreferrer">
+                              topic {m.chain.topicId}
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <a href={m.url} target="_blank" rel="noreferrer" className="dk-link">
+                          {shortAddr(m.address)} ↗
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="dk-card">
+              <div className="dk-card__head">
+                <span className="dk-card__label">governed payouts</span>
+                <span className="dk-card__meta">bloxchain · base sepolia</span>
+              </div>
+              <ProofTable rows={BLOX} />
+            </div>
+          </div>
+
+          <div className="dk-stack">
+            <div className="dk-card">
+              <div className="dk-card__head">
+                <span className="dk-card__label">reach the agent</span>
+              </div>
+              <div className="dk-kv">
+                <span>In the app</span>
+                <span>Ask · any page</span>
+              </div>
+              <div className="dk-kv">
+                <span>Claude, ChatGPT</span>
+                <span>MCP</span>
+              </div>
+              <div className="dk-kv">
+                <span>Endpoint</span>
+                <span>/mcp (streamable http)</span>
+              </div>
+              <div className="dk-kv">
+                <span>Local</span>
+                <span>stdio</span>
+              </div>
+              <p className="dk-card__foot">Same 14 tools and the same limits whichever client calls them.</p>
+            </div>
+            <div className="dk-card">
+              <div className="dk-card__head">
+                <span className="dk-card__label">designed, not live yet</span>
+              </div>
+              {NOT_YET.map(([t, d]) => (
+                <div key={t} style={{ padding: "10px 0", borderTop: "1px solid #2a2a2a" }}>
+                  <div style={{ fontSize: 14 }}>{t}</div>
+                  <p className="dk-muted" style={{ fontSize: 12.5, marginTop: 4, lineHeight: 1.5 }}>
+                    {d}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <div className="dk-card">
+              <div className="dk-card__head">
+                <span className="dk-card__label">lab views</span>
+              </div>
+              {([
+                ["/network", "Network"],
+                ["/chains", "Chains and forecasts"],
+                ["/agents", "Agents"],
+                ["/leaderboard", "Leaderboard"],
+                ["/treasury", "Treasury"],
+              ] as const).map(([href, label]) => (
+                <div key={href} className="dk-kv">
+                  <span>{label}</span>
+                  <span>
+                    <Link href={href} className="dk-link">
+                      {href}
+                    </Link>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

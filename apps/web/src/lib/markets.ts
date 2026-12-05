@@ -88,3 +88,29 @@ export function callAgentTool<T = unknown>(name: string, input: unknown, key: st
 
 export const pct = (p: number) => `${p.toFixed(p >= 10 ? 0 : 1)}%`;
 export const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+export interface AccountInfo {
+  address: string;
+  network: string;
+  tUSDC: string;
+  limits: { perTrade: string; daily: string; killed: boolean; allowedMarkets: string[] | "all" };
+  today: { spent: string; launches: number };
+  rules: { id: string; kind: string; price: number; market: string }[];
+  recentRuleResults?: { rule: string; kind: string; firedAt: string; result: string }[];
+  positions: { market: string; title: string; status: string; holdings: { path: string; shares: string; value: string }[] }[];
+}
+
+/** The connected agent account (balance, limits, positions), or undefined when none is connected. */
+export function useAccount() {
+  const key = useAgentKey((s) => s.key);
+  return useQuery<AccountInfo | undefined, ApiError>({
+    queryKey: ["account", key],
+    enabled: !!key,
+    refetchInterval: 20_000,
+    queryFn: async () => {
+      const r = await callAgentTool<AccountInfo>("get_account", {}, key);
+      if (!r.ok) throw new ApiError(r.error, 400);
+      return r.result;
+    },
+  });
+}

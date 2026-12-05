@@ -34,6 +34,18 @@ refuses, say why in one sentence and suggest what would work. Write plain text: 
 "- " bullet lines, **bold** for key numbers; no tables, no headings. When reporting how an account did, count
 fired rules (recentRuleResults) as well as trades. Today is ${new Date().toISOString().slice(0, 10)} (UTC).`;
 
+/** Extra instructions on the Create page: turn the user's question into a chain and launch it. */
+const CREATE_MODE = `The user is on the Create page. Help them turn their question into a market:
+1. Work out the target event: one of the readable feeds (Crypto.BTC/USD, Crypto.ETH/USD, Crypto.SOL/USD, Metal.XAU/USD,
+   FX.USD/JPY, FX.EUR/USD), up or down, a threshold in %, a window start on the hour (UTC) and a length (30/60/120/240 min).
+   The window should start at least 2 hours from now so the AI forecasters have time. Ask one short question if something is missing.
+2. Call draft_chain. Explain the chain in a few lines: which earlier events drive it, how much each one moves the odds,
+   whether each link is statistically supported, and anything the notes warn about.
+3. When the user agrees, call launch_market with the draft's spec (liquidity 10 unless they say otherwise) and tell them
+   the forecasters will forecast it and the market opens about an hour before the first event.
+Unsupported targets (HBAR, rates, the dollar index, stocks, elections) cannot be resolved by this operator: say so and offer
+the closest readable alternative.`;
+
 type ApiMessage =
   | { role: "system" | "user"; content: string }
   | { role: "assistant"; content: string | null; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
@@ -42,7 +54,7 @@ type ApiMessage =
 export async function agentChat(
   ctx: ToolContext,
   history: ChatMessage[],
-  opts: { apiKey?: string; model?: string; fetch?: typeof globalThis.fetch; maxSteps?: number } = {},
+  opts: { apiKey?: string; model?: string; fetch?: typeof globalThis.fetch; maxSteps?: number; mode?: "create" } = {},
 ): Promise<ChatReply> {
   const apiKey = opts.apiKey ?? process.env.GROQ_API_KEY;
   if (!apiKey) throw new Error("the agent window needs GROQ_API_KEY on the server");
@@ -50,7 +62,12 @@ export async function agentChat(
   const model = opts.model ?? process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
   const tools = toolSchemas().map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
   const messages: ApiMessage[] = [
-    { role: "system", content: ctx.user ? SYSTEM : `${SYSTEM}\nThe user has not connected an agent account, so write tools will be refused; offer to explain how to get one.` },
+    {
+      role: "system",
+      content:
+        (ctx.user ? SYSTEM : `${SYSTEM}\nThe user has not connected an agent account, so write tools will be refused; offer to explain how to get one.`) +
+        (opts.mode === "create" ? `\n${CREATE_MODE}` : ""),
+    },
     ...history.slice(-20).map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }) as ApiMessage),
   ];
   const steps: ChatStep[] = [];

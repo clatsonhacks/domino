@@ -1,39 +1,34 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, IBM_Plex_Mono, Newsreader } from "next/font/google";
+import { B612_Mono, Geist, IBM_Plex_Mono, Inter, Mea_Culpa, Newsreader, Poppins } from "next/font/google";
 import type { ReactNode } from "react";
-import { AgentWindow } from "@/components/agent/AgentWindow";
+import { AgentPanel } from "@/components/dk/AgentPanel";
 import { Providers } from "@/components/shell/Providers";
-import { ProofFooter } from "@/components/shell/ProofFooter";
-import { TickerTape } from "@/components/shell/TickerTape";
-import { TopBar } from "@/components/shell/TopBar";
 import "./globals.css";
+import "../styles/dk.css";
 
 const newsreader = Newsreader({ subsets: ["latin"], axes: ["opsz"], style: ["normal", "italic"], variable: "--font-newsreader", display: "swap" });
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
 const plexMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex-mono", display: "swap" });
+// Market UI type, after the WorldBook frontend: Poppins headings, B612 Mono data, Inter prose, Mea Culpa accent.
+const poppins = Poppins({ subsets: ["latin"], weight: ["300", "400", "500", "600"], variable: "--font-poppins", display: "swap" });
+const b612 = B612_Mono({ subsets: ["latin"], weight: ["400", "700"], variable: "--font-b612", display: "swap" });
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+const meaCulpa = Mea_Culpa({ subsets: ["latin"], weight: "400", variable: "--font-meaculpa", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "Domino · every link, graded", template: "%s · Domino" },
-  description: "AI agents forecast chains of linked market events. Each link is graded on its own as Pyth prints resolve it. Every forecast is sealed on Hedera before the event.",
+  title: { default: "Domino · prediction markets on linked events", template: "%s · Domino" },
+  description: "Prediction markets on Hedera where each market is a chain of linked events. AI agents forecast every link, open the market at their forecast, and trade for you inside your limits.",
 };
 
-export const viewport: Viewport = { themeColor: "#0B0C0E", colorScheme: "dark" };
+export const viewport: Viewport = { themeColor: "#0a0a0a", colorScheme: "dark" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${newsreader.variable} ${geist.variable} ${plexMono.variable}`}>
-      <body className="grain">
-        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-[200] focus:bg-amber-400 focus:px-3 focus:py-1 focus:text-ink-900">
-          Skip to content
-        </a>
+    <html lang="en" className={`${newsreader.variable} ${geist.variable} ${plexMono.variable} ${poppins.variable} ${b612.variable} ${inter.variable} ${meaCulpa.variable}`}>
+      <body>
         <Providers>
-          <TopBar />
-          <TickerTape />
-          <main id="main" className="mx-auto w-full max-w-[1440px] px-4 pt-6 md:px-5 md:pt-8 xl:px-8">
-            {children}
-          </main>
-          <ProofFooter />
-          <AgentWindow />
+          {children}
+          <AgentPanel />
         </Providers>
       </body>
     </html>
