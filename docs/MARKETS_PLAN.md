@@ -9,11 +9,13 @@ Status as of 2026-12-05. The concept and the reasoning are in [PLAN.md §5](PLAN
 | # | Step | State |
 |---|---|---|
 | 1 | Market contract (combinatorial LMSR) | **Done**, 29 contract tests |
-| 2 | TypeScript client, deploy, first live market | **Done**: **Hedera testnet is home**; Base Sepolia keeps the first market |
-| 3 | Relay: Hedera resolutions into markets | **Done, proven live** (see below) |
-| 4 | Chain builder and market API | Pending |
-| 5 | Dashboard: create, trade, positions | Pending |
-| 6 | Hardening and submission | Pending |
+| 2 | TypeScript client, deployment, first live markets | **Done**: Hedera testnet is home; Base Sepolia keeps the first market |
+| 3 | Relay: Hedera resolutions into markets | **Done, proven live** on both networks |
+| 4 | Chain builder, launch flow, market API | **Done**, a live launch is running (see step 4) |
+| 5 | Agent toolset (one set of tools for the agent window and MCP) | Next |
+| 6 | MCP server (Claude, ChatGPT and other MCP clients) | Pending |
+| 7 | Dashboard: agent window and market pages | Pending |
+| 8 | Hardening and submission | Pending |
 
 ## Decisions that differ from PLAN.md
 
@@ -85,42 +87,77 @@ Needs: `MARKET_RESOLVER_KEY` (generated, funded with 0.002 ETH), the factory add
 
 Done when: the rehearsal market resolves both nodes from HCS tonight (windows end about 14:00 UTC), the market settles, and a test trade redeems. Unit tests with a fake client cover ordering, idempotency, the invalid-node cancel and one failing market.
 
-## Step 4: Chain builder and market API
+## Step 4: Chain builder, launch flow and market API. DONE
 
-Goal: a user types the event they care about and gets a ready-to-register chain.
+**Builder** (`packages/agents/src/builder.ts`):
+- **Input:** a target event (feed, direction, threshold, window).
+- **Candidates:** every other readable feed, up or down, with a threshold of about half a typical window move. Each one is scored with the same history replay the agents' baseline uses.
+- **Ranking:** by z-score. A link is **supported** only with a gap of at least 5 points and **z ≥ 2.5**. The bar is strict on purpose: up to 12 candidates are tried per link, and the tests showed a looser bar "finds" links in pure noise.
+- **Chain shape:** only the first link may be weak (a market needs two events). Weak links further upstream are left out and the draft says why.
+- **Market hours:** FX and gold drivers are skipped when their market is closed (weekends).
+- **Tests:** 5 tests on synthetic markets, including a planted USD/JPY → ETH link and pure noise.
 
-What it has to do:
-1. **Input:** one target event (a feed, a direction, a threshold, a time window).
-2. **Candidates:** propose upstream drivers from (a) a catalog of known transmission paths, using only feeds the Pyth key can read (BTC, ETH, SOL, gold, EUR/USD, USD/JPY) plus Kalshi and BLS events, and (b) an optional Groq "architect" call that suggests drivers with a one-line reason each.
-3. **Statistical check:** replay history and keep a link only if P(child | parent) − P(child | not parent) is clearly above zero with enough samples (the baseline already gates at n ≥ 5); say plainly when the evidence is thin.
-4. **Validate:** windows ordered, every feed entitled, at most 6 nodes, a resolvable source for each node, the commit deadline before the first window.
-5. **API:** `POST /api/markets/draft` (returns the proposed chain, the reasons, the sample counts), `POST /api/markets` (registers the chain on HCS, runs the agents' round, creates the market contract), `GET /api/markets`, `GET /api/markets/:address` (prices, paths, positions).
+**History:** Hermes rate-limits sampled history (HTTP 429), so drafts read history from Pyth MCP candles (one call per feed, same key). Hermes still resolves events with signed prices. A live draft over 10 days takes about 27 seconds.
 
-Needs: the services API process, Groq, and the factory; a funded creator key for server-created markets (or the user's wallet, step 5).
+**Launch flow** (`packages/services/src/marketops.ts`):
+- `launch` registers the chain on HCS and records a market request.
+- The daemon's `createPending` opens the market from the agents' consensus as soon as their round exists, and only before the deadline.
+- The relay then resolves it.
+- API: `GET /api/markets`, `POST /api/markets/draft`, and `POST /api/markets/launch` (needs `DOMINO_API_TOKEN`).
+- CLI: `market:draft`, `market:launch`, `markets`.
 
-Done when: from "ETH down 1% tomorrow 15:00 UTC" the draft returns a valid chain with at least two linked events and honest support numbers, and registering it produces a live market.
+**Live run (2026-12-05):**
 
-## Step 5: Dashboard: create, trade, positions
+| Item | Result |
+|---|---|
+| Draft for "ETH down ≥ 0.5%, 18:00–19:00 UTC" | BTC down → ETH down, supported: 35% after BTC falls vs 16% otherwise (n = 46 / 192, z = 2.6) |
+| Rejected upstream link | SOL → BTC (z = 1.2) |
+| Skipped drivers | FX and gold (closed) |
+| Launch | Chain on topic `0.0.11746674`, Hedera market requested |
+| Next, unattended | ~16:00 UTC the agents forecast and the market opens; 18:00 and 19:00 UTC the market resolves |
 
-Goal: a person can create a market and trade it from the browser, with their own wallet.
+The first Base market resolved fully by itself: BTC up at 13:31 and ETH up at 14:05, so it settled.
 
-What it has to do:
-- **Markets list and market page:** the chain stage showing each event's market price, a bar for every path (and how each path repriced when a node resolved), and the market's state.
-- **Trade ticket:** toggle each event yes / no / any to build an event, see the quote and price impact, set slippage, approve and buy or sell. Wallet connection through the injected wallet and viem, on Base Sepolia; no server holds user funds. A "get 1,000 tUSDC" button calls the faucet.
-- **Positions:** shares per path, the current value, redeem after settlement, refund after a cancel.
-- **Create market wizard:** the target event, then the proposed chain and its reasons, the opening prices, the deposit and worst-case loss in plain words, then the wallet transactions.
+## Step 5: Agent toolset
 
-Needs: step 4's API for drafts; the deployment file for addresses; the existing design system.
+**Goal:** one set of tools that the agent window and MCP both call, so "what the agent can do" is defined once.
 
-Done when: from a fresh browser wallet, a user claims tUSDC, buys a position on the rehearsal or FOMC market, watches it reprice after a resolution, and redeems.
+**Tools:**
+- **Read:** `list_markets`, `get_market` (event prices, paths, how each resolution repriced it), `explain_market` (the agents' forecasts and the chain's evidence).
+- **Create:** `draft_chain`, `launch_market`.
+- **Trade:** `quote`, `buy`, `sell`, `positions`, `redeem`, `refund`, `get_test_tokens`.
+- **Rules:** `set_rule` (stop-loss or take-profit on a position), run by the daemon.
 
-## Step 6: Hardening and submission
+**Who signs:**
+- **Agent account:** for each user, a Hedera agent account with hard limits (per-trade cap, daily cap, allowed markets, a kill switch), reusing the trader's guard. Every action is logged on HCS.
+- **Prepare-only mode:** for wallets that want to sign themselves, tools can instead return an unsigned transaction.
 
-- **Governed resolver and a challenge window:** the Bloxchain account as the resolver behind its timelock, with a window in which a bonded dispute pauses settlement. This is the main trust gap today.
-- **Conditional ticket:** "A given B" as one click.
-- **Fee loop:** route market fees to the treasury vault and into the agents' reward pool.
-- **Deploy on Hedera EVM** if there is time.
-- **Docs and demo:** the README gets addresses and a market walkthrough; the video shows create → trade → a resolution repricing the market → redeem.
+**Done when:** each tool has a test, a limit breach is refused with a clear reason, and every executed action has an HCS log entry.
+
+## Step 6: MCP server
+
+**Goal:** Claude, ChatGPT and any MCP client can use Domino's tools.
+
+**What it has to do:**
+- Expose the step 5 tools over MCP (stdio for local clients, Streamable HTTP for hosted ones).
+- Identify the user's agent account by an API key.
+- Writes are refused unless the key allows them.
+
+**Done when:** Claude can list markets, draft a chain, and buy within limits through the MCP server, with the HCS log showing each action.
+
+## Step 7: Dashboard: agent window and market pages
+
+- **Agent window:** a chat panel that uses the same tools.
+- **Market list and market page:** the chain stage with each event's price, a bar for each path, and how it repriced at each resolution.
+- **Trading:** a trade ticket with yes / no / any per event, positions, redeem, and a `tUSDC` faucet button.
+- **Create wizard:** target, then the drafted chain with its evidence, then launch.
+
+## Step 8: Hardening and submission
+
+- A governed resolver with a challenge window.
+- A one-click conditional ("A given B") ticket.
+- Market fees to the forecasters' reward pool.
+- README and demo video: create → agent forecasts → market opens → trade → a resolution reprices it → redeem.
 
 ## Risks
 

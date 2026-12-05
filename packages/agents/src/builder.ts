@@ -250,6 +250,14 @@ export function buildChainDraft(target: TargetEvent, series: Series, stepSec: nu
     }
     if (!enough) notes.push(`No driver for ${label(next)} had at least ${minSamples} historical cases each way; the best available one is used and marked weak.`);
     const supported = !!enough && best.s.lift >= minLift && best.s.z >= minZ;
+    // Only the first link may be weak (a market needs two events); weaker links further upstream
+    // are left out rather than added as noise.
+    if (!supported && depth > 0) {
+      notes.push(
+        `Stopped at ${label(next)}: its strongest driver, ${label(best.node)}, moved the odds by only ${(best.s.lift * 100).toFixed(1)} points (z = ${best.s.z.toFixed(1)}), which can be chance, so it was not added.`,
+      );
+      break;
+    }
     links.unshift({
       from: best.node.id,
       to: next.id,

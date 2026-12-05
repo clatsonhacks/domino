@@ -55,14 +55,12 @@ describe("chain builder", () => {
     expect(d.links.some((l) => !l.supported) || d.links.length === 0 || d.notes.length > 0).toBe(true);
   });
 
-  it("stops growing the chain at the first weak link and says so", () => {
+  it("does not add weak links upstream of a real one", () => {
     const d = buildChainDraft(target, market(true), H, { maxDrivers: 3 });
-    // usdjpy -> eth is real; nothing drives usdjpy, so any second driver is weak and the chain stops there
-    expect(d.spec.nodes.length).toBeLessThanOrEqual(3);
-    if (d.links.length > 1) {
-      expect(d.links[0]!.supported).toBe(false);
-      expect(d.notes.join(" ")).toMatch(/weak/);
-    }
+    // usdjpy -> eth is real; nothing drives usdjpy, so the chain stops at two events
+    expect(d.spec.nodes.map((n) => n.id)).toEqual(["usdjpy_up", "eth_down"]);
+    expect(d.links.every((l) => l.supported)).toBe(true);
+    expect(d.notes.join(" ")).toMatch(/Stopped at|could not|no driver/i);
   });
 
   it("refuses feeds we cannot resolve and odd windows", () => {
