@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { createPublicClient, createWalletClient, custom, http, type Address, type EIP1193Provider, type Hex } from "viem";
+import { createPublicClient, http, type Address, type EIP1193Provider, type Hex } from "viem";
 import { hederaTestnet } from "viem/chains";
 import { create } from "zustand";
 import { callAgentTool, type AccountInfo } from "./markets";
@@ -122,18 +122,25 @@ export async function signPrepared(tool: string, input: unknown, onStep?: (what:
   if (!r.ok) throw new Error(r.error);
   if (r.result.network !== "hedera-testnet") throw new Error(`this market is on ${r.result.network}; wallet trading runs on Hedera testnet`);
   await ensureHedera(eth);
-  const wallet = createWalletClient({ account, chain: HEDERA, transport: custom(eth) });
   const hashes: Hex[] = [];
   for (const tx of r.result.transactions) {
     onStep?.(tx.what);
+    // Estimate here (after the previous step is mined, so a buy sees its approval), with a margin:
+    // Hedera bills at least 80% of the gas limit, so it is kept close to what the call needs.
+    let gas: bigint;
+    try {
+      gas = ((await pub.estimateGas({ account, to: tx.to, data: tx.data })) * 13n) / 10n;
+    } catch {
+      gas = 800_000n;
+    }
     let hash: Hex;
     try {
-      hash = await wallet.sendTransaction({ to: tx.to, data: tx.data });
+      // straight to the wallet: no library-side filling, so MetaMask sees one plain request
+      hash = (await eth.request({ method: "eth_sendTransaction", params: [{ from: account, to: tx.to, data: tx.data, gas: `0x${gas.toString(16)}` }] } as never)) as Hex;
     } catch (e) {
-      const code = (e as { code?: number; cause?: { code?: number } }).code ?? (e as { cause?: { code?: number } }).cause?.code;
-      if (code === 4001) throw new Error("you rejected it in the wallet");
-      if (code === 4100) throw new Error("the wallet has not authorised this site for that account: open MetaMask, pick the connected account (or connect this one to localhost:3000), then try again");
-      throw e;
+      const err = e as { code?: number; message?: string };
+      if (err.code === 4001) throw new Error("you rejected it in MetaMask");
+      throw new Error(`MetaMask refused (${err.code ?? "?"}): ${(err.message ?? "").split(String.fromCharCode(10))[0]}`);
     }
     const rc = await pub.waitForTransactionReceipt({ hash, timeout: 120_000 });
     if (rc.status !== "success") throw new Error(`${tx.what} reverted on Hedera (${hash})`);
