@@ -102,7 +102,18 @@ export function watchWallet(): () => void {
   return () => eth.removeListener?.("accountsChanged", onAccounts as never);
 }
 
-export const disconnectWallet = () => useWallet.getState().set({ address: null });
+/**
+ * Forget the wallet here and ask MetaMask to drop this site's permission too, so a reload does not
+ * reconnect silently. Older wallets without wallet_revokePermissions just disconnect locally.
+ */
+export async function disconnectWallet(): Promise<void> {
+  useWallet.getState().set({ address: null, error: null });
+  try {
+    await provider()?.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] } as never);
+  } catch {
+    /* not supported: the local disconnect is enough until the next Connect */
+  }
+}
 
 /** `value` (optional) is HBAR in weibars, hex: buys pay with the call. */
 type Prepared = { network: string; transactions: { to: Address; data: Hex; value?: Hex; what: string }[] };

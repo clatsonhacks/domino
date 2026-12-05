@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { shortAddr, useAgentKey } from "@/lib/markets";
-import { connectWallet, useWallet, useWalletInfo, watchWallet } from "@/lib/wallet";
+import { connectWallet, disconnectWallet, useWallet, useWalletInfo, watchWallet } from "@/lib/wallet";
 import { useAgentUI } from "./agentStore";
 import { SideToggle } from "./ChainSidebar";
 import { IAsk, IHome, ILayers, IPlus, ISliders, IStar } from "./Icons";
@@ -40,23 +40,58 @@ function Agent() {
   );
 }
 
-/** MetaMask (any injected wallet) on Hedera testnet: the default way to trade. */
+/** MetaMask (any injected wallet) on Hedera testnet: the default way to trade. Click it for the menu. */
 function Wallet() {
   const { address, busy, error, set } = useWallet();
   const { data } = useWalletInfo();
+  const [menu, setMenu] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
   useEffect(() => watchWallet(), []);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setMenu(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [menu]);
   return (
-    <span className="dk-walletbox">
+    <span className="dk-walletbox" ref={box}>
       {address ? (
-        <Link href="/portfolio" className="dk-connect is-on is-wallet" title={`${address} on Hedera testnet`}>
+        <button className="dk-connect is-on is-wallet" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)} title={`${address} on Hedera testnet`}>
           <i />
           {data ? `${data.hbar.toFixed(2)} HBAR` : shortAddr(address)}
-        </Link>
+        </button>
       ) : (
         <button className="dk-connect is-wallet" disabled={busy} onClick={() => void connectWallet()} title="Connect MetaMask on Hedera testnet">
           <i />
           {busy ? "Check MetaMask…" : "Connect wallet"}
         </button>
+      )}
+      {address && menu && (
+        <span className="dk-walletmenu" role="menu">
+          <span className="dk-walletmenu__addr dk-mono">{shortAddr(address)} · hedera testnet</span>
+          <Link href="/portfolio" role="menuitem" onClick={() => setMenu(false)}>
+            Portfolio and positions
+          </Link>
+          <a href={`https://hashscan.io/testnet/account/${address}`} target="_blank" rel="noreferrer" role="menuitem" onClick={() => setMenu(false)}>
+            View on HashScan ↗
+          </a>
+          <button
+            role="menuitem"
+            className="is-danger"
+            onClick={() => {
+              setMenu(false);
+              void disconnectWallet();
+            }}
+          >
+            Disconnect
+          </button>
+        </span>
       )}
       {error && (
         <span className="dk-walletbox__err" role="alert">

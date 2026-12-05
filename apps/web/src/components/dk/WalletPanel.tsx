@@ -74,7 +74,7 @@ export function WalletPanel() {
         </p>
       )}
       <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
-        <button className="dk-btn is-ghost is-sm" onClick={disconnectWallet}>
+        <button className="dk-btn is-ghost is-sm" onClick={() => void disconnectWallet()}>
           Disconnect
         </button>
       </div>
