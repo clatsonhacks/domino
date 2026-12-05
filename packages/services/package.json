@@ -27,6 +27,7 @@
     "@hashgraph/sdk": "^2.81.0",
     "viem": "^2.58.10",
     "zod": "^3.25.76",
+    "@domino/markets": "workspace:*",
     "@domino/trader": "workspace:*",
     "@domino/treasury": "workspace:*"
   },

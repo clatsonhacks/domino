@@ -88,6 +88,13 @@ async function main() {
         for (;;) {
           if (config.env.DOMINO_HOURLY !== "off") await ensureHourly();
           await domino.tick();
+          if (rt.markets) {
+            try {
+              await rt.markets.relay();
+            } catch (e) {
+              console.error(`markets relay: ${(e as Error).message}`);
+            }
+          }
           if (rt.treasury) {
             try {
               await rt.treasury.approveReady();

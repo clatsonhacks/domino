@@ -193,6 +193,11 @@ export class MarketsClient {
     };
   }
 
+  /** The spec hash a market was created for. */
+  async specHashOf(market: Address): Promise<Hex> {
+    return (await this.pub.readContract({ address: market, abi: marketAbi, functionName: "specHash" })) as Hex;
+  }
+
   async eventPrice(market: Address, mask: bigint): Promise<bigint> {
     return (await this.pub.readContract({ address: market, abi: marketAbi, functionName: "eventPrice", args: [mask] })) as bigint;
   }

@@ -8,6 +8,7 @@ export * from "./domino.js";
 export * from "./readmodel.js";
 export * from "./api.js";
 export * from "./runtime.js";
+export * from "./marketrelay.js";
 export * from "./memory.js";
 export * from "./simmarket.js";
 export * from "./simagents.js";

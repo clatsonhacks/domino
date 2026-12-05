@@ -1,9 +1,11 @@
 import { ClaudeForecastModel, GroqForecastModel, type ForecastModel } from "@domino/agents";
 import { BlsClient, KalshiClient, PythClient, PythMcpClient, type PriceSource } from "@domino/oracle";
+import { loadDeployment, MarketsClient } from "@domino/markets";
 import { openTreasury } from "@domino/treasury";
 import { loadConfig, type Config } from "./config.js";
 import { Domino, type PayoutRelay } from "./domino.js";
 import { HederaWriter, MirrorReader } from "./io.js";
+import { relayMarkets, type MarketRelayResult } from "./marketrelay.js";
 import { DataStore } from "./store.js";
 import type { TreasuryStatusResponse } from "./treasury-contract.js";
 
@@ -13,6 +15,8 @@ export interface Runtime {
   domino: Domino;
   writer: HederaWriter;
   pyth: PriceSource;
+  /** Present when MARKET_RESOLVER_KEY is set and the markets are deployed: reports HCS resolutions to market contracts. */
+  markets?: { relay(): Promise<MarketRelayResult> };
   /** Present when BLOX_ACCOUNT_ADDRESS and PAYOUT_VAULT_ADDRESS are set. */
   treasury?: {
     status(): Promise<TreasuryStatusResponse>;
@@ -50,6 +54,33 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
     };
   }
   const llm = e.DOMINO_LLM ?? (e.GROQ_API_KEY ? "groq" : "claude");
+  let markets: Runtime["markets"];
+  const log = opts.log ?? ((m: string) => console.log(`${new Date().toISOString()} ${m}`));
+  if (process.env.MARKET_RESOLVER_KEY) {
+    try {
+      const dep = await loadDeployment();
+      const client = new MarketsClient({
+        factory: dep.factory,
+        collateral: dep.collateral,
+        rpcUrl: process.env.BASE_SEPOLIA_RPC_URL || undefined,
+        privateKey: process.env.MARKET_RESOLVER_KEY as `0x${string}`,
+      });
+      markets = {
+        relay: async () => {
+          const d = domino;
+          return relayMarkets(client, {
+            async chain(chainId) {
+              if (!(await store.chain(chainId))) return undefined;
+              const { entry, ledger } = await d.ledger(chainId);
+              return { spec: entry.spec, ledger };
+            },
+          }, log);
+        },
+      };
+    } catch (e) {
+      log(`markets relay disabled: ${(e as Error).message}`);
+    }
+  }
   const model =
     opts.model === null
       ? undefined
@@ -74,5 +105,5 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
     relay,
     log: opts.log ?? ((m) => console.log(`${new Date().toISOString()} ${m}`)),
   });
-  return { config, store, domino, writer, pyth, treasury };
+  return { config, store, domino, writer, pyth, treasury, markets };
 }

@@ -191,6 +191,9 @@ importers:
       '@domino/hedera':
         specifier: workspace:*
         version: link:../hedera
+      '@domino/markets':
+        specifier: workspace:*
+        version: link:../markets
       '@domino/oracle':
         specifier: workspace:*
         version: link:../oracle

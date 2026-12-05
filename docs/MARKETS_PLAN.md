@@ -10,7 +10,7 @@ Status as of 2026-12-05. The concept and the reasoning are in [PLAN.md §5](PLAN
 |---|---|---|
 | 1 | Market contract (combinatorial LMSR) | **Done**, 29 contract tests |
 | 2 | TypeScript client, deploy, first live market | **Done** (on Base Sepolia) |
-| 3 | Relay: Hedera resolutions into markets | Next |
+| 3 | Relay: Hedera resolutions into markets | **Built and tested**; live proof pending (see below) |
 | 4 | Chain builder and market API | Pending |
 | 5 | Dashboard: create, trade, positions | Pending |
 | 6 | Hardening and submission | Pending |
@@ -59,7 +59,11 @@ Still to do in this step:
 - Create the FOMC market on Dec 9, once the agents' round exists (the chain has no forecast before then).
 - Add the addresses and BaseScan links to the README.
 
-## Step 3: Relay, Hedera resolutions into markets
+## Step 3: Relay, Hedera resolutions into markets. BUILT, live proof pending
+
+`packages/services/src/marketrelay.ts`, wired into the daemon (`MARKET_RESOLVER_KEY` enables it). 6 tests with fakes cover ordering, idempotency, the invalid-node cancel, `needs_review` not cancelling, ignoring markets that are settled, foreign or built for a different spec, and one failing market not blocking another. The daemon was restarted with it at 12:43 UTC.
+
+Live proof: the rehearsal chain's first node ends at 13:30 UTC and the second at 14:00 UTC, so the relay should report both on market `0xB474…FCFC2` shortly after (Pyth grace plus the daemon's 30-second tick). Check with `node --env-file=.env packages/markets/dist/cli.js status 0xB474E7BF5a5F3153B2E504DB05064653602FCFC2`.
 
 Goal: a market resolves itself from the same HCS resolutions that grade the agents, with no manual step.
 
