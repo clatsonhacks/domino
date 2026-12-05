@@ -9,10 +9,13 @@ import { BlsClient, KalshiClient, PythClient, type FetchLike } from "@domino/ora
 import { assemble, encodeMessage, type DominoMessage, type PayoutMessage, type TopicRecord } from "@domino/hedera";
 import {
   agentSummaries,
+  buildDirectory,
+  postedGrades,
   chainView,
   createApi,
   DataStore,
   Domino,
+  rewardPlan,
   splitRewards,
   type Config,
   type HcsWriter,
@@ -116,6 +119,7 @@ const config: Config = {
     PYTH_HERMES_URL: "https://hermes.pyth.network",
     KALSHI_API_URL: "https://api.elections.kalshi.com/trade-api/v2",
     CHAIN_REWARD_UNITS: "20000000",
+    REWARD_MIN_LINKS: 0, // a single two-link chain; the track-record rule is tested separately
     FORECAST_LEAD_MIN: 60,
     DOMINO_SKIP_RESEARCH: "1",
     API_PORT: 0,
@@ -306,14 +310,92 @@ describe("operator lifecycle", () => {
 });
 
 describe("rewards", () => {
-  it("splits in proportion to positive skill, never to unrevealed agents", () => {
-    const g = (agentId: string, totalSkill: number, revealed = true) =>
-      ({ agentId, totalSkill, revealed, links: [], score: { agentId, chainId: "c", total: 0, links: [] } });
+  const g = (agentId: string, totalSkill: number, revealed = true, links = 4) =>
+    ({
+      agentId,
+      totalSkill,
+      revealed,
+      links: Array.from({ length: links }, (_, i) => ({ nodeId: `n${i}`, linkType: "l", logScore: 0, skill: totalSkill / links })),
+      score: { agentId, chainId: "c", total: 0, links: [] },
+    });
+
+  it("splitRewards: in proportion to positive skill, never to unrevealed agents", () => {
     const r = splitRewards([g("a", 0.3), g("b", 0.1), g("c", -1), g("d", 5, false)], 1_000_000n);
     expect(r.get("a")).toBe(750_000n);
     expect(r.get("b")).toBe(250_000n);
     expect(r.get("c")).toBe(0n);
     expect(r.get("d")).toBe(0n);
     expect(splitRewards([g("a", -1)], 100n).get("a")).toBe(0n);
+  });
+
+  it("rewardPlan pays track record, not one lucky chain", () => {
+    // "lucky" had a big win on this chain but a long losing record; "steady" has a modest positive record.
+    const prior = new Map([
+      ["lucky", { links: 40, skill: -6 }],
+      ["steady", { links: 40, skill: 2 }],
+      ["new", { links: 0, skill: 0 }],
+    ]);
+    const plan = rewardPlan([g("lucky", 3), g("steady", 0.1), g("new", 2), g("outsider", 1)], 1_000_000n, {
+      prior,
+      eligible: (id) => id !== "outsider",
+    });
+    expect(plan.get("lucky")!.units).toBe(0n); // cumulative -3 over 44 links
+    expect(plan.get("new")!.units).toBe(0n); // 4 links < minimum sample of 8
+    expect(plan.get("outsider")!.units).toBe(0n); // not allowlisted
+    expect(plan.get("steady")!.units).toBe(1_000_000n);
+    expect(plan.get("steady")!.track).toMatchObject({ links: 44, skill: 2.1 });
+  });
+
+  it("rewardPlan: noise and extremes do not beat honest forecasting over many chains", () => {
+    // Monte Carlo as in the validator's PoC: truth p=0.6, baseline 0.6, 200 single-link chains.
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    const log = (p: number, y: boolean) => Math.log(y ? p : 1 - p);
+    const prior = new Map<string, { links: number; skill: number }>();
+    const paid = new Map<string, bigint>();
+    for (let i = 0; i < 200; i++) {
+      const y = rnd() < 0.6;
+      const skill = (p: number) => log(p, y) - log(0.6, y);
+      const grades = [g("honest", skill(0.62), true, 1), g("extreme", skill(0.95), true, 1), g("noise", skill(0.6 + (rnd() - 0.5) * 0.02), true, 1)];
+      const plan = rewardPlan(grades, 1_000_000n, { prior });
+      for (const [id, r] of plan) {
+        paid.set(id, (paid.get(id) ?? 0n) + r.units);
+        prior.set(id, { links: r.track.links, skill: r.track.skill });
+      }
+    }
+    expect(paid.get("extreme")!).toBeLessThan(paid.get("honest")!);
+    expect(prior.get("extreme")!.skill).toBeLessThan(0);
+  });
+});
+
+describe("registry and grade dedupe", () => {
+  const rec = (seq: number, payer: string, message: DominoMessage): TopicRecord => ({
+    sequenceNumber: seq,
+    consensusTimestamp: `${1_800_000_000 + seq}.0`,
+    payerAccountId: payer,
+    message,
+  });
+  const agent = (agentId: string, accountId: string): DominoMessage => ({
+    type: "agent",
+    agentId,
+    accountId,
+    payee: "0x00000000000000000000000000000000000000aa",
+    name: agentId,
+    role: "specialist",
+  });
+
+  it("reserved ids cannot be squatted by registering first", () => {
+    const dir = buildDirectory(
+      [rec(1, "0.0.666", agent("baseline", "0.0.666")), rec(2, "0.0.666", agent("crypto-flow", "0.0.666")), rec(3, "0.0.1", agent("baseline", "0.0.1")), rec(4, "0.0.11", agent("crypto-flow", "0.0.11"))],
+      { baseline: "0.0.1", "crypto-flow": "0.0.11" },
+    );
+    expect(dir.get("baseline")!.accountId).toBe("0.0.1");
+    expect(dir.get("crypto-flow")!.accountId).toBe("0.0.11");
+  });
+
+  it("only the first grade per agent counts, so a duplicate is never relayed", () => {
+    const grade = (agentId: string): DominoMessage => ({ type: "grade", chainId: "c", agentId, total: -1, links: [], rewardUnits: "5" });
+    const posted = postedGrades([rec(8, "0.0.3", grade("a")), rec(9, "0.0.3", grade("a")), rec(10, "0.0.666", grade("b"))], "0.0.3");
+    expect(posted).toEqual([{ seq: 8, grade: expect.objectContaining({ agentId: "a" }) }]);
   });
 });

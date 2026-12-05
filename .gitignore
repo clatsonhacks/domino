@@ -5,3 +5,7 @@ dist/
 contracts/out/
 contracts/cache/
 contracts/broadcast/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.domino/

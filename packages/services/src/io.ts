@@ -1,10 +1,12 @@
 import { Client } from "@hashgraph/sdk";
 import {
+  assemble,
   createChainTopic,
   makeClient,
-  readTopic,
+  readTopicRaw,
   submit,
   type DominoMessage,
+  type MirrorMessage,
   type TopicRecord,
 } from "@domino/hedera";
 import type { Signer } from "./config.js";
@@ -50,11 +52,12 @@ export class HederaWriter implements HcsWriter {
 }
 
 /**
- * Mirror-node reader with a short cache and incremental fetches: after the first read
- * only messages with a higher sequence number are requested.
+ * Mirror-node reader with a short cache and incremental fetches: after the first read only
+ * rows with a higher sequence number are requested. Raw chunk rows are cached and the whole
+ * topic is re-assembled, so a chunked message interleaved with others is never lost.
  */
 export class MirrorReader implements TopicReader {
-  private readonly cache = new Map<string, { at: number; records: TopicRecord[] }>();
+  private readonly cache = new Map<string, { at: number; raw: MirrorMessage[]; records: TopicRecord[] }>();
   constructor(
     private readonly mirrorUrl: string,
     private readonly ttlMs = 4000,
@@ -63,10 +66,11 @@ export class MirrorReader implements TopicReader {
   async read(topicId: string): Promise<TopicRecord[]> {
     const hit = this.cache.get(topicId);
     if (hit && Date.now() - hit.at < this.ttlMs) return hit.records;
-    const last = hit?.records.at(-1)?.sequenceNumber;
-    const fresh = await readTopic(topicId, { mirrorUrl: this.mirrorUrl, afterSequence: last });
-    const records = hit ? [...hit.records, ...fresh.filter((r) => r.sequenceNumber > (last ?? 0))] : fresh;
-    this.cache.set(topicId, { at: Date.now(), records });
+    const last = hit?.raw.at(-1)?.sequence_number;
+    const fresh = await readTopicRaw(topicId, { mirrorUrl: this.mirrorUrl, afterSequence: last });
+    const raw = hit ? [...hit.raw, ...fresh.filter((r) => r.sequence_number > (last ?? 0))] : fresh;
+    const records = assemble(raw);
+    this.cache.set(topicId, { at: Date.now(), raw, records });
     return records;
   }
 

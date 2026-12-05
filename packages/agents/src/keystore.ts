@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { makeCommit, makeReveal, newSalt, type ChainForecast, type CommitMessage, type RevealMessage } from "@domino/core";
 
@@ -43,7 +43,11 @@ export class CommitStore {
 
   async save(s: SealedForecast): Promise<void> {
     await mkdir(join(this.dir, s.chainId), { recursive: true });
-    await writeFile(this.path(s.chainId, s.agentId), JSON.stringify(s, null, 2), { mode: 0o600 });
+    // Temp file then rename: a crash mid-write never leaves a corrupt secret file behind.
+    const path = this.path(s.chainId, s.agentId);
+    const tmp = `${path}.${process.pid}.tmp`;
+    await writeFile(tmp, JSON.stringify(s, null, 2), { mode: 0o600 });
+    await rename(tmp, path);
   }
 
   async get(chainId: string, agentId: string): Promise<SealedForecast | undefined> {

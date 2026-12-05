@@ -247,7 +247,11 @@ export const BASELINE_AGENT_ID = "baseline";
  */
 export function baselineForecast(spec: ChainSpec, ev: EvidencePack, agentId = BASELINE_AGENT_ID): ChainForecast {
   const byNode = new Map(ev.nodes.map((n) => [n.nodeId, n]));
-  const uncond = (id: string) => byNode.get(id)?.baseRate?.p ?? byNode.get(id)?.impliedProbability ?? 0.5;
+  // A Kalshi-shift node asks whether the market's odds *move*; the odds level is not that
+  // probability, so it is never used as the fallback (it would make beating the baseline free).
+  const kind = (id: string) => spec.nodes.find((n) => n.id === id)?.source.kind;
+  const uncond = (id: string) =>
+    byNode.get(id)?.baseRate?.p ?? (kind(id) === "kalshi_shift" ? undefined : byNode.get(id)?.impliedProbability) ?? 0.5;
   const root = spec.nodes.find((n) => n.parent === null)!;
   const links: ChainForecast["links"] = {};
   for (const l of ev.links) {

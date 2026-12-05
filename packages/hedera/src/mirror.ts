@@ -10,7 +10,7 @@ export interface TopicRecord {
   message: DominoMessage;
 }
 
-interface MirrorMessage {
+export interface MirrorMessage {
   consensus_timestamp: string;
   sequence_number: number;
   payer_account_id: string;
@@ -36,6 +36,17 @@ export function consensusMs(ts: string): number {
   return Number(s) * 1000 + Math.floor(Number(n.padEnd(9, "0")) / 1e6);
 }
 
+/** Consensus timestamp as integer nanoseconds (exact; no float rounding). */
+export function consensusNs(ts: string): bigint {
+  const [s, n = "0"] = ts.split(".");
+  return BigInt(s!) * 1_000_000_000n + BigInt(n.padEnd(9, "0").slice(0, 9));
+}
+
+/** True when the consensus timestamp is at or before the instant `ms` (exact to the nanosecond). */
+export function atOrBefore(ts: string, ms: number): boolean {
+  return consensusNs(ts) <= BigInt(ms) * 1_000_000n;
+}
+
 /**
  * Read every message on a topic from the public mirror node, reassembling chunked
  * messages. The mirror node is untrusted only for availability: ordering and
@@ -45,6 +56,18 @@ export async function readTopic(
   topicId: string,
   opts: { mirrorUrl?: string; fetch?: FetchLike; afterSequence?: number } = {},
 ): Promise<TopicRecord[]> {
+  return assemble(await readTopicRaw(topicId, opts));
+}
+
+/**
+ * Raw mirror rows (one per chunk). Incremental readers should cache these and re-assemble,
+ * because a multi-chunk message can be interleaved with other messages: resuming after the
+ * last *assembled* record would skip its earlier chunks.
+ */
+export async function readTopicRaw(
+  topicId: string,
+  opts: { mirrorUrl?: string; fetch?: FetchLike; afterSequence?: number } = {},
+): Promise<MirrorMessage[]> {
   const base = (opts.mirrorUrl ?? "https://testnet.mirrornode.hedera.com").replace(/\/$/, "");
   const fetchImpl = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
   const raw: MirrorMessage[] = [];
@@ -57,7 +80,7 @@ export async function readTopic(
     raw.push(...(body.messages ?? []));
     next = body.links?.next ?? null;
   }
-  return assemble(raw);
+  return raw;
 }
 
 export function assemble(raw: MirrorMessage[]): TopicRecord[] {

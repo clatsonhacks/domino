@@ -1,9 +1,11 @@
 import { ClaudeForecastModel, type ForecastModel } from "@domino/agents";
 import { BlsClient, KalshiClient, PythClient } from "@domino/oracle";
+import { openTreasury } from "@domino/treasury";
 import { loadConfig, type Config } from "./config.js";
 import { Domino, type PayoutRelay } from "./domino.js";
 import { HederaWriter, MirrorReader } from "./io.js";
 import { DataStore } from "./store.js";
+import type { TreasuryStatusResponse } from "./treasury-contract.js";
 
 export interface Runtime {
   config: Config;
@@ -11,6 +13,12 @@ export interface Runtime {
   domino: Domino;
   writer: HederaWriter;
   pyth: PythClient;
+  /** Present when BLOX_ACCOUNT_ADDRESS and PAYOUT_VAULT_ADDRESS are set. */
+  treasury?: {
+    status(): Promise<TreasuryStatusResponse>;
+    /** Approve payouts whose timelock elapsed (approver key). */
+    approveReady(): Promise<unknown>;
+  };
 }
 
 /**
@@ -26,6 +34,16 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
   const pyth = new PythClient({ baseUrl: config.env.PYTH_HERMES_URL, apiKey: config.env.PYTH_API_KEY });
   const kalshi = new KalshiClient({ baseUrl: config.env.KALSHI_API_URL });
   const bls = new BlsClient({ apiKey: config.env.BLS_API_KEY });
+  let treasury: Runtime["treasury"];
+  let relay = opts.relay;
+  if (process.env.BLOX_ACCOUNT_ADDRESS && process.env.PAYOUT_VAULT_ADDRESS) {
+    const t = await openTreasury();
+    relay ??= t.client;
+    treasury = {
+      status: () => t.client.status() as Promise<TreasuryStatusResponse>,
+      approveReady: () => t.client.approveReady(),
+    };
+  }
   const model = opts.model === null ? undefined : (opts.model ?? new ClaudeForecastModel());
   const domino = new Domino({
     config,
@@ -43,8 +61,8 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
     kalshi,
     bls,
     model,
-    relay: opts.relay,
+    relay,
     log: opts.log ?? ((m) => console.log(`${new Date().toISOString()} ${m}`)),
   });
-  return { config, store, domino, writer, pyth };
+  return { config, store, domino, writer, pyth, treasury };
 }

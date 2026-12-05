@@ -1,0 +1,34 @@
+{
+  "name": "@domino/trader",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "domino-trader": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "trader": "node --env-file-if-exists=../../.env dist/cli.js"
+  },
+  "dependencies": {
+    "@domino/agents": "workspace:*",
+    "@domino/core": "workspace:*",
+    "@domino/hedera": "workspace:*",
+    "@hashgraph/hedera-agent-kit": "4.2.0",
+    "@hiero-ledger/sdk": "^2.91.0",
+    "ethers": "^6.17.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.7"
+  }
+}

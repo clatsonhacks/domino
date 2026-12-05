@@ -129,6 +129,11 @@ export function chainView(v: ViewInputs): ChainView {
   const spec = entry.spec;
   const now = v.now ?? Date.now();
   const deadline = Date.parse(spec.commitDeadline);
+  // Topics are open: only messages from known accounts are shown (anyone else's are noise or spoofing).
+  const traders = new Set([...v.directory.values()].filter((a) => a.role === "trader").map((a) => a.accountId));
+  const registrar = records.find((r) => r.sequenceNumber === ledger.registerSeq)?.payerAccountId;
+  const known = new Set<string>([v.resolverAccountId, v.graderAccountId, ...[...v.directory.values()].map((a) => a.accountId)]);
+  if (registrar) known.add(registrar);
 
   // Node statuses from the resolver's messages (first final one wins, as in the ledger).
   const resolutions = new Map<string, { seq: number; msg: ResolutionMessage }>();
@@ -224,9 +229,9 @@ export function chainView(v: ViewInputs): ChainView {
           }
         : undefined,
     trades: records
-      .filter((r) => r.message.type === "trade")
+      .filter((r) => r.message.type === "trade" && traders.has(r.payerAccountId))
       .map((r) => ({ ...(r.message as TradeMessage), seq: r.sequenceNumber, ts: r.consensusTimestamp })),
-    timeline: records.map(summarize),
+    timeline: records.filter((r) => known.has(r.payerAccountId)).map(summarize),
     rejected: ledger.rejected,
   };
 }
@@ -279,7 +284,7 @@ export function agentSummaries(views: ChainView[], directory: Map<string, AgentI
     }
     return s;
   };
-  for (const id of directory.keys()) get(id);
+  for (const [id, a] of directory) if (a.role === "specialist" || a.role === "critic") get(id);
   for (const v of views) {
     for (const a of v.agents) {
       if (a.agentId === BASELINE_AGENT_ID) continue;

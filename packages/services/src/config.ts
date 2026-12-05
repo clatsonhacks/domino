@@ -22,6 +22,13 @@ const Env = z.object({
   BLS_API_KEY: z.string().optional(),
   /** Reward pool per graded chain, in token base units (USDC has 6 decimals). */
   CHAIN_REWARD_UNITS: z.string().regex(/^\d+$/).default("20000000"),
+  /** Trading agent's Hedera account (registered on the registry so its trade messages are attributable). */
+  TRADER_ACCOUNT_ID: z.string().regex(/^\d+\.\d+\.\d+$/).optional(),
+  TRADER_KEY: z.string().optional(),
+  /** Links an agent must be graded on before it is paid (default 8). */
+  REWARD_MIN_LINKS: z.coerce.number().int().min(0).optional(),
+  /** Shrinkage prior, in links, on cumulative skill (default 12). */
+  REWARD_PRIOR_LINKS: z.coerce.number().min(0).optional(),
   /** Forecast this many minutes before a chain's commit deadline. */
   FORECAST_LEAD_MIN: z.coerce.number().positive().default(60),
   /** Skip web research in agent rounds (cheaper, faster). */
@@ -52,6 +59,8 @@ export interface Config {
   resolver: Signer;
   grader: Signer;
   agents: AgentKeys;
+  /** Trading agent signer, when configured. */
+  trader?: Signer;
 }
 
 export async function loadConfig(raw: NodeJS.ProcessEnv = process.env): Promise<Config> {
@@ -70,5 +79,6 @@ export async function loadConfig(raw: NodeJS.ProcessEnv = process.env): Promise<
     resolver: pick(env.RESOLVER_ACCOUNT_ID, env.RESOLVER_KEY),
     grader: pick(env.GRADER_ACCOUNT_ID, env.GRADER_KEY),
     agents,
+    trader: env.TRADER_ACCOUNT_ID && env.TRADER_KEY ? { accountId: env.TRADER_ACCOUNT_ID, privateKey: env.TRADER_KEY } : undefined,
   };
 }

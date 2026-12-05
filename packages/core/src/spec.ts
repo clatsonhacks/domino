@@ -80,7 +80,8 @@ export const ChainSpec = z
     title: z.string(),
     /** Forecasts must be committed before this time. */
     commitDeadline: isoTime,
-    nodes: z.array(ChainNode).min(2),
+    /** At most 8 nodes, so a full reveal (with rationales) always fits in one HCS message (20 chunks). */
+    nodes: z.array(ChainNode).min(2).max(8),
   })
   .superRefine((spec, ctx) => {
     const byId = new Map(spec.nodes.map((n) => [n.id, n]));

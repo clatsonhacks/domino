@@ -7,7 +7,7 @@ import {
   validateForecast,
   verifyReveal,
 } from "@domino/core";
-import { consensusMs, type TopicRecord } from "./mirror.js";
+import { atOrBefore, type TopicRecord } from "./mirror.js";
 import { specHash, type RegisterMessage, type ResolutionMessage } from "./messages.js";
 
 export interface AgentEntry {
@@ -38,16 +38,36 @@ export interface ChainLedger {
  * - resolutions are taken only from the resolver's account; the first resolved or invalid
  *   resolution per node is final (needs_review can be followed by a final resolution);
  * - commits and reveals must be paid by the agent's registered Hedera account,
- *   so nobody can commit under another agent's name.
+ *   so nobody can commit under another agent's name;
+ * - reveals count only after the commit deadline (nobody publishes a forecast while others
+ *   can still copy it);
+ * - when the registrar's account (or the expected register sequence / spec hash) is given,
+ *   only that register message defines the chain, so nobody can front-run the spec.
+ * Every record is handled in isolation: a message that breaks a rule is listed in `rejected`
+ * and never stops the rest of the ledger from being built.
  */
 export function buildLedger(
   records: TopicRecord[],
-  opts: { resolverAccountId: string; agentAccounts: Record<string, string> },
+  opts: {
+    resolverAccountId: string;
+    agentAccounts: Record<string, string>;
+    /** Account that registered the chain; register messages from anyone else are ignored. */
+    registrarAccountId?: string;
+    /** Expected sequence number / hash of the register message (from the operator's own record). */
+    registerSeq?: number;
+    specHash?: string;
+  },
 ): ChainLedger {
-  const reg = records.find((r) => r.message.type === "register");
-  if (!reg) throw new Error("topic has no register message");
+  const reg = records.find(
+    (r) =>
+      r.message.type === "register" &&
+      (opts.registrarAccountId === undefined || r.payerAccountId === opts.registrarAccountId) &&
+      (opts.registerSeq === undefined || r.sequenceNumber === opts.registerSeq),
+  );
+  if (!reg) throw new Error("topic has no register message from the registrar");
   const regMsg = reg.message as RegisterMessage;
   if (specHash(regMsg.spec) !== regMsg.specHash) throw new Error("register message spec hash mismatch");
+  if (opts.specHash !== undefined && regMsg.specHash !== opts.specHash) throw new Error("register message is not the expected spec");
   const spec = regMsg.spec;
   const deadlineMs = Date.parse(spec.commitDeadline);
 
@@ -59,11 +79,21 @@ export function buildLedger(
   const decided = new Set<string>();
 
   for (const r of records) {
-    const m = r.message;
     if (r.sequenceNumber === reg.sequenceNumber) continue;
+    try {
+      apply(r);
+    } catch (e) {
+      rejected.push({ sequenceNumber: r.sequenceNumber, reason: `malformed ${r.message.type}: ${(e as Error).message}` });
+    }
+  }
+
+  return { spec, registerSeq: reg.sequenceNumber, agents: [...agents.values()], outcomes, unresolved, rejected };
+
+  function apply(r: TopicRecord): void {
+    const m = r.message;
     if ((m.type === "commit" || m.type === "reveal") && opts.agentAccounts[m.agentId] !== r.payerAccountId) {
       rejected.push({ sequenceNumber: r.sequenceNumber, reason: `${m.type} for ${m.agentId} not paid by its registered account` });
-      continue;
+      return;
     }
     switch (m.type) {
       case "register":
@@ -72,7 +102,7 @@ export function buildLedger(
       case "commit": {
         if (m.chainId !== spec.id) {
           rejected.push({ sequenceNumber: r.sequenceNumber, reason: "commit for another chain" });
-        } else if (consensusMs(r.consensusTimestamp) > deadlineMs) {
+        } else if (!atOrBefore(r.consensusTimestamp, deadlineMs)) {
           rejected.push({ sequenceNumber: r.sequenceNumber, reason: `late commit from ${m.agentId}` });
         } else if (agents.has(m.agentId)) {
           rejected.push({ sequenceNumber: r.sequenceNumber, reason: `duplicate commit from ${m.agentId}` });
@@ -83,7 +113,9 @@ export function buildLedger(
       }
       case "reveal": {
         const entry = agents.get(m.agentId);
-        if (!entry) {
+        if (atOrBefore(r.consensusTimestamp, deadlineMs)) {
+          rejected.push({ sequenceNumber: r.sequenceNumber, reason: `reveal before the commit deadline from ${m.agentId}` });
+        } else if (!entry) {
           rejected.push({ sequenceNumber: r.sequenceNumber, reason: `reveal without commit from ${m.agentId}` });
         } else if (entry.forecast) {
           rejected.push({ sequenceNumber: r.sequenceNumber, reason: `duplicate reveal from ${m.agentId}` });
@@ -128,6 +160,4 @@ export function buildLedger(
         break;
     }
   }
-
-  return { spec, registerSeq: reg.sequenceNumber, agents: [...agents.values()], outcomes, unresolved, rejected };
 }

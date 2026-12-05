@@ -3,12 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseChainSpec, PYTH_FEEDS, type ChainSpec } from "@domino/core";
 import { BlsClient, KalshiClient, PythClient } from "@domino/oracle";
+import { createSimTrader, type Runner } from "@domino/trader";
 import { createApi } from "./api.js";
 import type { Config } from "./config.js";
 import { Domino } from "./domino.js";
 import { MemoryHcs } from "./memory.js";
 import { SimForecastModel, SimTreasury } from "./simagents.js";
-import { simHermesFetch } from "./simmarket.js";
+import { simHermesFetch, simPrice, SIM_FEEDS } from "./simmarket.js";
 import { DataStore } from "./store.js";
 
 /**
@@ -92,6 +93,7 @@ export async function runSim(opts: SimOptions = {}) {
     operator: { accountId: acct(1001), privateKey: KEY },
     resolver: { accountId: acct(1002), privateKey: KEY },
     grader: { accountId: acct(1003), privateKey: KEY },
+    trader: { accountId: acct(3001), privateKey: KEY },
     agents: {
       "policy-hawk": { accountId: acct(2001), privateKey: KEY, payee: payee(0xa1), name: "Policy" },
       "rates-desk": { accountId: acct(2002), privateKey: KEY, payee: payee(0xa2), name: "Rates" },
@@ -115,6 +117,38 @@ export async function runSim(opts: SimOptions = {}) {
   });
   await domino.registerAgents();
 
+  // Trading agent: the real policy and Agent Kit guard pipeline in dry-run (paper) mode, one
+  // runner per chain, posting real TradeMessages to the chain's topic from the trader account.
+  const traders = new Map<string, Runner>();
+  const traderFor = async (chainId: string): Promise<Runner | undefined> => {
+    const existing = traders.get(chainId);
+    if (existing) return existing;
+    const entry = await store.chain(chainId);
+    if (!entry) return undefined;
+    const runner = createSimTrader({
+      chainId,
+      topicId: entry.topicId,
+      readRecords: (t) => hcs.read(t),
+      loadRound: () => store.round(chainId),
+      submit: (t, m) => hcs.submit(config.trader!, t, m),
+      resolverAccountId: config.resolver.accountId,
+      traderAccountId: config.trader!.accountId,
+      hbarUsd: () => simPrice(SIM_FEEDS.hbar, Date.now() / 1000),
+      now: () => new Date(Date.now()),
+      // 2-minute windows: allow entries up to 20s before a window opens.
+      limits: { minTimeBeforeWindowSec: 20, unresolvedGraceSec: 90, minEdge: 0.02 },
+    });
+    traders.set(chainId, runner);
+    return runner;
+  };
+  const tradeTick = async (chainId: string) => {
+    try {
+      await (await traderFor(chainId))?.tick();
+    } catch (e) {
+      log(`[${chainId}] trader: ${(e as Error).message}`);
+    }
+  };
+
   // Backfill: replay recent chains on a shifted clock so history exists from the first page load.
   const realNow = Date.now;
   const backfill = opts.backfill ?? 6;
@@ -128,10 +162,13 @@ export async function runSim(opts: SimOptions = {}) {
       await domino.registerChain(spec);
       t = start - 2 * MIN;
       await domino.forecast(spec.id);
+      t = start + 10_000;
+      await tradeTick(spec.id);
       for (const n of spec.nodes) {
         t = Date.parse(n.window.end) + 45_000;
         await domino.reveal(spec.id);
         await domino.resolve(spec.id, Math.floor(t / 1000));
+        await tradeTick(spec.id);
       }
       await domino.grade(spec.id);
       t += 60_000;
@@ -171,6 +208,11 @@ export async function runSim(opts: SimOptions = {}) {
     try {
       await ensureUpcoming();
       await domino.tick();
+      // Trade on chains past their deadline whose last window has not long closed.
+      for (const e of await store.chains()) {
+        const lastEnd = Math.max(...e.spec.nodes.map((n) => Date.parse(n.window.end)));
+        if (Date.now() >= Date.parse(e.spec.commitDeadline) && Date.now() < lastEnd + 2 * MIN) await tradeTick(e.chainId);
+      }
     } catch (e) {
       log(`loop error: ${(e as Error).message}`);
     }

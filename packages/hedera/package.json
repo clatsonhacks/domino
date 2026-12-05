@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@domino/core": "workspace:*",
+    "zod": "^3.24.0",
     "@hashgraph/sdk": "^2.60.0",
     "@noble/hashes": "^2.4.0"
   }

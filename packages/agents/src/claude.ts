@@ -68,6 +68,7 @@ export class ClaudeForecastModel implements ForecastModel {
     const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: researchPrompt(spec, evidence, now) }];
     const sources = new Map<string, string | undefined>();
     let text = "";
+    let complete = false;
     // Server tools can pause a long turn; resume by sending the turn back unchanged.
     for (let i = 0; i < 4; i++) {
       const res = await this.client.beta.messages.create({
@@ -86,9 +87,19 @@ export class ClaudeForecastModel implements ForecastModel {
           for (const r of block.content) if (r.type === "web_search_result") sources.set(r.url, r.title);
         }
       }
-      if (res.stop_reason !== "pause_turn") break;
+      if (res.stop_reason === "max_tokens") {
+        text += "\n\n[research brief truncated at the output limit]";
+        complete = true;
+        break;
+      }
+      if (res.stop_reason !== "pause_turn") {
+        complete = true;
+        break;
+      }
       messages.push({ role: "assistant", content: res.content });
     }
+    // Still paused after the resume budget: say so instead of passing a partial brief as complete.
+    if (!complete) text += "\n\n[research stopped before finishing: search budget exhausted]";
     return { text: text.trim(), sources: [...sources].map(([url, title]) => ({ url, title })) };
   }
 
@@ -142,6 +153,7 @@ export class ClaudeForecastModel implements ForecastModel {
       ...this.fallbackParams(),
     });
     if (res.stop_reason === "refusal") throw new ModelRefusalError("critic", res.stop_details?.category ?? null);
+    if (res.stop_reason === "max_tokens") throw new Error("critique was cut off at max_tokens");
     if (!res.parsed_output) throw new Error("critique did not match the schema");
     return res.parsed_output;
   }

@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ChainSpec } from "@domino/core";
 import type { RoundResult } from "@domino/agents";
+import type { GradeMessage } from "@domino/hedera";
 
 export interface ChainEntry {
   chainId: string;
@@ -17,6 +18,13 @@ export interface KalshiSnapshot {
   at: "start" | "end";
   probability: number;
   observedAt: number;
+}
+
+/** Frozen grade messages for a chain, plus the sequence number each was posted at. */
+export interface GradePlan {
+  chainId: string;
+  createdAt: string;
+  grades: { message: GradeMessage; seq?: number }[];
 }
 
 /** Operator-local state: which chains exist, round transcripts, Kalshi snapshots. Everything public is on HCS. */
@@ -71,6 +79,15 @@ export class DataStore {
     const all = await this.kalshiSnapshots(chainId);
     if (all.some((x) => x.nodeId === s.nodeId && x.at === s.at)) return;
     await this.writeJson(`kalshi/${chainId}.json`, [...all, s]);
+  }
+
+  /** The grading plan for a chain, written once before any grade is posted and never recomputed. */
+  gradePlan(chainId: string): Promise<GradePlan | undefined> {
+    return this.readJson<GradePlan | undefined>(`grades/${chainId}.json`, undefined);
+  }
+
+  saveGradePlan(plan: GradePlan): Promise<void> {
+    return this.writeJson(`grades/${plan.chainId}.json`, plan);
   }
 
   commitsDir(): string {

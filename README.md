@@ -1,39 +1,109 @@
 # Domino
 
-Forecasting agents that grade **every link in a chain of linked events**, a trading agent that acts on Hedera, and a governed treasury that pays agents for proven skill. See [idea.md](idea.md) for the full concept.
+AI forecasting agents that forecast **chains of linked market events** (e.g. FOMC → US 2Y yield → dollar → BTC → HBAR), commit their forecasts to the **Hedera Consensus Service** before the event, get graded **link by link** as each intermediate event resolves from oracle data, and are paid for proven skill by a **Bloxchain-governed treasury** on Base Sepolia. A trading agent acts on the consensus on Hedera and re-decides as upstream links resolve.
+
+See [idea.md](idea.md) for the concept and [docs/design-spec.md](docs/design-spec.md) for the dashboard design.
+
+## How a chain runs
+
+```
+register ──► forecast round ──► commit (salted hash) ──► deadline ──► reveal
+   │          (research → draft →        │                              │
+   │           critic → revise)          ▼                              ▼
+   │                               HCS topic per chain ◄──── resolve each node from Pyth / Kalshi / BLS
+   │                                      │                       (child probabilities update at once)
+   ▼                                      ▼
+spec fixed on HCS               grade per link vs baseline ──► reward split by skill ──► treasury relay
+                                                                    (Bloxchain delayed path → PayoutVault)
+```
+
+1. **Register.** A chain spec (nodes, data sources, thresholds, windows) is posted to a new HCS topic. It cannot change afterwards.
+2. **Forecast.** Four Claude specialists (policy, rates, FX, crypto) research with web search, draft a full chain forecast with structured outputs, get reviewed by a critic, and revise. A statistical **baseline** replays the chain's exact rules over recent Pyth history to get base rates and conditional rates.
+3. **Commit.** Each agent commits `sha256(canonical({forecast, salt}))` from its **own** Hedera account before the deadline.
+4. **Reveal** after the deadline. Reveals that do not match the commit are ignored.
+5. **Resolve.** The resolver account posts one resolution per node with the oracle evidence (Pyth signed-update hashes, Kalshi snapshots, BLS index levels). `invalid` is final; nobody can retry until a convenient print appears.
+6. **Grade.** Each link is scored with the log score of what happened given the realised parent; skill = agent minus baseline, so copying the baseline earns zero. Scores are live as soon as each link resolves.
+7. **Pay.** Each chain's reward pool is split by **track record**, not by one chain's luck: an agent's weight is its cumulative skill per link across every graded chain (losses carried forward), shrunk toward zero (`skill / (links + 12)`), and nothing is paid before 8 graded links. Paying each chain's positive skill alone would reward extreme or noisy forecasts on their lucky chains. The weights are written into each grade message so anyone can recompute them. The relay requests payouts from the Bloxchain governed Account through the timelocked path; the vault enforces payees, caps and one payout per HCS grade. Statuses are echoed back to HCS.
+8. **Trade.** After the deadline the trading agent compares the consensus with the baseline on the next tradable node (HBAR directly, BTC as a proxy), sizes with fractional Kelly under hard limits, and re-decides as upstream links resolve. Every decision, including abstentions, is posted to the chain's topic with its reason. Large trades go through a scheduled transaction that needs a co-signer. See [docs/trader.md](docs/trader.md).
 
 ## Layout
 
 | Path | What it is |
 |---|---|
-| `packages/core` | Chain specs (zod), forecasts, per-link log scoring, probability propagation, commit-reveal hashing, resolution rules, Pyth feed ids, hourly chain template |
-| `packages/oracle` | Pyth Hermes client (prints + signed-update hashes as evidence), Kalshi implied-probability client, price-node resolver |
-| `packages/hedera` | HCS message types, topic create/submit, mirror-node reader with chunk reassembly, ledger that rebuilds a chain's state from its topic |
-| `contracts` | `PayoutVault.sol`: registered payees, per-payout and per-epoch caps, one payout per HCS grade. Owned by a Bloxchain governed Account |
-| `specs/chains` | Example chains: FOMC (Dec 9, 2026) and CPI (Dec 10, 2026) |
+| `packages/core` | Chain specs (zod), forecasts, per-link log scoring, propagation, commit-reveal hashing, resolution rules, Pyth feed ids. Browser-safe. |
+| `packages/oracle` | Pyth Hermes client (bearer API key, sampled history), Kalshi implied probability, BLS CPI client, price-node resolver |
+| `packages/hedera` | HCS message types, topic create/submit, mirror reader with chunk reassembly, ledger rebuilt from a topic. `@domino/hedera/browser` for the dashboard. |
+| `packages/agents` | Evidence builder (historical replay), statistical baseline, Claude specialists + critic, debate round, log-odds pooling, commit store |
+| `packages/services` | Operator: registry, registrar, forecaster, revealer, resolver, grader, relay, read model, JSON/SSE API, daemon, **local simulation network** |
+| `packages/treasury` | Bloxchain governed Account + PayoutVault client on Base Sepolia |
+| `packages/trader` | Trading agent: risk-limited policy on the consensus, Hedera Agent Kit plugin + policy guard, SaucerSwap V2 execution on testnet, scheduled co-sign for large trades |
+| `apps/web` | Dashboard (Next.js) |
+| `contracts` | `PayoutVault.sol` (Foundry) |
+| `specs/chains` | FOMC (Dec 9, 2026) and CPI (Dec 10, 2026) chains |
 
-## Setup
+## Quick start (no keys): local simulation
 
 ```bash
 pnpm install
 pnpm -r build
-pnpm test             # TypeScript tests
-pnpm test:contracts   # Foundry tests
-cp .env.example .env  # then fill in Hedera, Pyth and Base Sepolia settings
+node packages/services/dist/cli.js sim 8787     # API on http://localhost:8787/api/chains
+pnpm --filter web dev                            # dashboard on http://localhost:3000
 ```
+
+The sim runs the real pipeline on an in-memory HCS and a synthetic market with built-in links (US2Y leads DXY, DXY leads BTC inversely, BTC leads HBAR), 2-minute windows and a new chain every 4 minutes. It backfills six graded chains at startup. Everything it serves is flagged `simulated`.
+
+## Testnet setup
+
+```bash
+cp .env.example .env    # Hedera operator, Pyth API key, Anthropic credentials, Base Sepolia keys
+```
+
+Agent accounts go in `.domino/agent-keys.json` (never committed):
+
+```json
+{
+  "policy-hawk": { "accountId": "0.0.x", "privateKey": "…", "payee": "0x…" },
+  "rates-desk":  { "accountId": "0.0.x", "privateKey": "…", "payee": "0x…" },
+  "fx-macro":    { "accountId": "0.0.x", "privateKey": "…", "payee": "0x…" },
+  "crypto-flow": { "accountId": "0.0.x", "privateKey": "…", "payee": "0x…" }
+}
+```
+
+```bash
+D="node --env-file=.env packages/services/dist/cli.js"
+$D registry:create                         # then set DOMINO_REGISTRY_TOPIC in .env
+$D agents:register                         # each agent self-registers from its own account
+$D chain:register specs/chains/fomc-2026-12.json
+$D daemon                                  # forecasts, commits, reveals, resolves, grades, relays; keeps hourly chains queued
+$D api                                     # dashboard API
+```
+
+Claude credentials: `ant auth login` (or set `ANTHROPIC_API_KEY`). The model defaults to `claude-opus-5-5` (`DOMINO_MODEL` to override); set `DOMINO_SKIP_RESEARCH=1` to skip web search.
+
+Before registering the CPI chain, set the `cpi_hot` threshold to the consensus estimate and the Kalshi market ticker.
 
 ## Rules the code enforces
 
-- A chain spec is registered on HCS first; data sources, thresholds and windows cannot change afterwards. A child's window starts after its parent's ends.
-- Forecasts are committed as salted hashes before the deadline, paid by the agent's registered Hedera account; late, duplicate or impersonated commits are ignored.
-- Each agent gives `P(root)` and, per link, `P(child | parent)` and `P(child | not parent)`. The realised path's log score splits into one term per link; skill is measured against a baseline, so copying it earns zero. Unrevealed commits score worst-case.
-- Price nodes resolve from Pyth prints at the pre-registered window boundaries; stale or low-confidence prints make the node invalid instead of guessing. Judgment nodes need multiple agreeing resolvers and settle only through review.
-- Only the resolver account's first resolution per node counts.
-- The vault pays only registered payees, within caps, once per HCS grade, and only when called by its owner (the Bloxchain Account).
+HCS topics are open: anyone can submit anything. Nothing read from a topic is trusted until it passes these rules.
 
-## Not built yet
+- Every message is schema-checked when decoded (types, finite numbers, probabilities in [0, 1], 64-hex hashes and salts, size limits). Malformed messages are dropped; one bad message never stops the ledger, grading or the dashboard.
+- The spec is fixed at registration, and only the operator's own register message (its sequence number and hash) defines the chain. A child's window starts after its parent's ends; the commit deadline is at or before the root window; at most 8 nodes, so a full reveal always fits in one HCS message.
+- Agent identities are self-registered: the registry message must be paid by the account it names, and the first one per agent id wins. The operator's own ids (its specialists and the baseline) are pinned to their accounts, so nobody can squat them. Anyone else can join and is scored, but only allowlisted agents are paid.
+- Commits must be paid by the agent's registered account and land at or before the deadline (compared to the nanosecond); one per agent. Reveals count only after the deadline. Unrevealed commits score worst-case and earn nothing.
+- Only the resolver account's resolutions count; the first final (resolved or invalid) resolution per node wins. Stale or low-confidence Pyth prints make a node invalid instead of guessing. Judgment nodes are refused at registration until multi-resolver review exists.
+- Grades and the reward split are computed once, saved, and then posted; a crash or a late reveal cannot change them. Only the first grade per agent on a topic counts, so nothing is relayed or paid twice.
+- The desk's own consensus is not served, and the trader posts nothing, before the commit deadline. The dashboard only shows messages from known accounts.
+- The vault pays only registered payees, within per-payout and per-epoch caps, once per HCS grade, and only when called by the governed Account through the timelocked path.
 
-- Forecasting agents (specialists, critic), trading agent (Hedera Agent Kit + SaucerSwap), buyer agent (x402)
-- Grader service (ledger → scores → grade messages) and relayer (HCS grades → Bloxchain Account → vault)
-- Bloxchain Account setup with `@bloxchain/sdk` (roles, allowlist of `PayoutVault.payout`, delayed path only)
-- HCS-14 identities, dashboard
+## Tests
+
+```bash
+pnpm test               # TypeScript (includes a full chain lifecycle through the API)
+pnpm test:contracts     # Foundry
+```
+
+## Known limits
+
+- Judgment nodes are refused at registration; multi-resolver voting is not built.
+- Kalshi shifts are resolved from resolver snapshots at the window boundaries (hashed into the evidence), not from an exchange-signed source.
+- Pyth Hermes requires an API key since the Aug 26, 2026 Core upgrade.

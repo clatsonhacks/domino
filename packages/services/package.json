@@ -25,7 +25,9 @@
     "@domino/hedera": "workspace:*",
     "@domino/oracle": "workspace:*",
     "@hashgraph/sdk": "^2.81.0",
-    "zod": "^3.25.76"
+    "zod": "^3.25.76",
+    "@domino/trader": "workspace:*",
+    "@domino/treasury": "workspace:*"
   },
   "devDependencies": {
     "vitest": "^5.1.2"

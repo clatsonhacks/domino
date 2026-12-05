@@ -129,4 +129,19 @@ contract PayoutVaultTest is Test {
         vm.stopPrank();
         assertLe(usdc.balanceOf(agent), EPOCH);
     }
+
+    /// @dev Pins the gradeId encoding the TypeScript relayer uses (packages/treasury/src/vault.ts gradeIdOf).
+    function test_gradeIdMatchesOffchainEncoding() public view {
+        assertEq(
+            vault.gradeId(TOPIC, 7),
+            0xc4aad473fc3f35e8d1448516101829dd370ba1b5924d1026ed6727e4b0920f80
+        );
+    }
+
+    /// @dev The Account (owner) can return funds; nobody else can.
+    function test_sweepReturnsToOwner() public {
+        vm.prank(account);
+        vault.sweep(100e6);
+        assertEq(usdc.balanceOf(account), 100e6);
+    }
 }

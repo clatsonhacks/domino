@@ -6,6 +6,7 @@ import {
   type Resolution,
   type RevealMessage,
 } from "@domino/core";
+import { isValidMessage } from "./schema.js";
 
 /**
  * Every message on a chain's HCS topic. In order of the chain's life:
@@ -34,6 +35,8 @@ export interface GradeMessage {
   links: { nodeId: string; linkType: string; logScore: number; skill: number }[];
   /** Reward in token base units (e.g. USDC 6 decimals) to be relayed to the treasury. */
   rewardUnits: string;
+  /** Cumulative track record the reward weight was computed from (auditable). */
+  trackRecord?: { links: number; skill: number; weight: number };
 }
 
 /**
@@ -106,18 +109,16 @@ export function encodeMessage(msg: DominoMessage): Uint8Array {
   return new TextEncoder().encode(canonicalJson(msg));
 }
 
+/**
+ * Decode and validate one message. Returns null for anything that is not a well-formed Domino
+ * message, so a malicious or buggy submitter cannot break readers. The original object is
+ * returned (not the schema's parsed copy) so hashes over it stay exact.
+ */
 export function decodeMessage(bytes: Uint8Array | string): DominoMessage | null {
   try {
     const text = typeof bytes === "string" ? bytes : new TextDecoder().decode(bytes);
-    const parsed = JSON.parse(text) as { type?: unknown };
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      ["register", "commit", "reveal", "resolution", "grade", "agent", "trade", "payout"].includes(parsed.type as string)
-    ) {
-      return parsed as DominoMessage;
-    }
-    return null;
+    const parsed = JSON.parse(text) as unknown;
+    return isValidMessage(parsed) ? (parsed as DominoMessage) : null;
   } catch {
     return null;
   }

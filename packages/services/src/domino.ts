@@ -12,7 +12,16 @@ import {
 } from "@domino/agents";
 import { buildLedger, makeRegister, type AgentMessage, type ChainLedger, type GradeMessage, type PayoutMessage, type TopicRecord } from "@domino/hedera";
 import type { Config, Signer } from "./config.js";
-import { gradeLedger, gradeMessages, isFinal, postedGrades, splitRewards } from "./grading.js";
+import {
+  DEFAULT_REWARD_RULES,
+  gradeLedger,
+  gradeMessages,
+  isFinal,
+  postedGrades,
+  rewardPlan,
+  type RewardRules,
+  type TrackRecord,
+} from "./grading.js";
 import type { HcsWriter, TopicReader } from "./io.js";
 import { agentAccounts, buildDirectory, type AgentIdentity } from "./registry.js";
 import { dueResolutions, snapshotKalshi, type ResolverDeps } from "./resolution.js";
@@ -46,6 +55,10 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 export class Domino {
   private readonly commits: CommitStore;
   private readonly log: (msg: string) => void;
+  /** Forecast rounds in flight (LLM rounds take minutes; they never block the tick). */
+  private readonly forecasting = new Map<string, Promise<unknown>>();
+  /** Chains that are graded with every payout settled: skipped by the tick. */
+  private readonly done = new Set<string>();
 
   constructor(private readonly d: DominoDeps) {
     this.commits = new CommitStore(d.store.commitsDir());
@@ -63,6 +76,7 @@ export class Domino {
     const k = this.d.config.agents[agentId];
     if (k) return { accountId: k.accountId, privateKey: k.privateKey };
     if (agentId === BASELINE_AGENT_ID) return this.d.config.operator;
+    if (agentId === "trader") return this.d.config.trader;
     return undefined;
   }
 
@@ -72,8 +86,21 @@ export class Domino {
     return this.d.hcs.createTopic("domino:agents");
   }
 
+  /** Agent ids the operator runs, pinned to their accounts (the baseline to the operator). */
+  reservedIds(): Record<string, string> {
+    const out: Record<string, string> = { [BASELINE_AGENT_ID]: this.d.config.operator.accountId };
+    if (this.d.config.trader) out.trader = this.d.config.trader.accountId;
+    for (const [id, k] of Object.entries(this.d.config.agents)) out[id] = k.accountId;
+    return out;
+  }
+
+  /** Agents whose grades are paid: the operator's allowlisted specialists (the vault's payees). */
+  isPayable(agentId: string): boolean {
+    return agentId !== BASELINE_AGENT_ID && agentId !== "critic" && this.d.config.agents[agentId] !== undefined;
+  }
+
   async directory(): Promise<Map<string, AgentIdentity>> {
-    return buildDirectory(await this.d.reader.read(this.registryTopic));
+    return buildDirectory(await this.d.reader.read(this.registryTopic), this.reservedIds());
   }
 
   /** Self-register every configured agent that is not in the directory yet. */
@@ -108,6 +135,13 @@ export class Domino {
         },
       ]);
     }
+    const trader = this.d.config.trader;
+    if (trader) {
+      entries.push([
+        "trader",
+        { type: "agent", agentId: "trader", accountId: trader.accountId, payee: "0x0000000000000000000000000000000000000000", name: "Trader", role: "trader" },
+      ]);
+    }
     for (const [agentId, msg] of entries) {
       if (dir.has(agentId)) continue;
       await this.d.hcs.submit(this.signerFor(agentId)!, this.registryTopic, msg);
@@ -121,6 +155,8 @@ export class Domino {
 
   async registerChain(input: unknown): Promise<ChainEntry> {
     const spec = parseChainSpec(input);
+    const judgment = spec.nodes.find((n) => n.source.kind === "judgment");
+    if (judgment) throw new Error(`node ${judgment.id} is a judgment node; multi-resolver review is not built, so it could never be graded`);
     if (await this.d.store.chain(spec.id)) throw new Error(`chain ${spec.id} already registered`);
     if (Date.parse(spec.commitDeadline) <= Date.now()) throw new Error(`commit deadline ${spec.commitDeadline} has passed`);
     const topicId = await this.d.hcs.createTopic(`domino:${spec.id}`);
@@ -146,6 +182,10 @@ export class Domino {
     const ledger = buildLedger(records, {
       resolverAccountId: this.d.config.resolver.accountId,
       agentAccounts: agentAccounts(dir),
+      // Only the operator's own register message defines the chain (no front-running the spec).
+      registrarAccountId: this.d.config.operator.accountId,
+      registerSeq: entry.registerSeq,
+      specHash: entry.specHash,
     });
     return { entry, records, ledger };
   }
@@ -211,14 +251,20 @@ export class Domino {
 
   // ----------------------------------------------------------------- reveal
 
-  /** After the deadline, reveal every sealed forecast that is not yet revealed on the topic. */
+  /**
+   * After the deadline, reveal every sealed forecast that is not yet revealed on the topic.
+   * A reveal that the topic shows was lost (the mirror is past its sequence number and the
+   * ledger still has no forecast) is posted again.
+   */
   async reveal(chainId: string): Promise<string[]> {
-    const { entry, ledger } = await this.ledger(chainId);
+    const { entry, records, ledger } = await this.ledger(chainId);
     if (Date.now() < Date.parse(entry.spec.commitDeadline)) return [];
+    const tip = records.at(-1)?.sequenceNumber ?? 0;
     const revealed: string[] = [];
     for (const sealed of await this.commits.list(chainId)) {
       const onTopic = ledger.agents.find((a) => a.agentId === sealed.agentId);
-      if (!onTopic || onTopic.forecast || sealed.revealSeq !== undefined) continue;
+      if (!onTopic || onTopic.forecast) continue;
+      if (sealed.revealSeq !== undefined && tip < sealed.revealSeq) continue; // mirror not caught up yet
       const signer = this.signerFor(sealed.agentId);
       if (!signer) continue;
       const { sequenceNumber } = await this.d.hcs.submit(signer, entry.topicId, this.commits.reveal(sealed));
@@ -246,19 +292,67 @@ export class Domino {
 
   // ------------------------------------------------------------------ grade
 
-  /** Once every node is final, post one grade per committed agent (idempotent). */
+  private rewardRules(): RewardRules {
+    return {
+      minLinks: this.d.config.env.REWARD_MIN_LINKS ?? DEFAULT_REWARD_RULES.minLinks,
+      priorLinks: this.d.config.env.REWARD_PRIOR_LINKS ?? DEFAULT_REWARD_RULES.priorLinks,
+    };
+  }
+
+  /**
+   * Cumulative track record per agent from grades already posted on earlier chains (by commit
+   * deadline). Read from HCS, so anyone can recompute the weights in a grade message.
+   */
+  async trackRecords(before: ChainEntry): Promise<Map<string, TrackRecord>> {
+    const out = new Map<string, TrackRecord>();
+    const deadline = Date.parse(before.spec.commitDeadline);
+    for (const e of await this.d.store.chains()) {
+      if (e.chainId === before.chainId || Date.parse(e.spec.commitDeadline) > deadline) continue;
+      const plan = await this.d.store.gradePlan(e.chainId);
+      const grades = plan
+        ? plan.grades.map((g) => g.message)
+        : postedGrades(await this.d.reader.read(e.topicId), this.d.config.grader.accountId).map((g) => g.grade);
+      for (const g of grades) {
+        const t = out.get(g.agentId) ?? { links: 0, skill: 0 };
+        out.set(g.agentId, { links: t.links + g.links.length, skill: t.skill + g.links.reduce((s, l) => s + l.skill, 0) });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Once every node is final, post one grade per committed agent (idempotent).
+   * The grades and the reward split are computed once and saved before anything is posted, so
+   * a crash or a late reveal can never change the split or push the total past the pool.
+   */
   async grade(chainId: string): Promise<GradeMessage[]> {
     const { entry, records, ledger } = await this.ledger(chainId);
     if (!isFinal(ledger)) return [];
-    const already = new Set(postedGrades(records, this.d.config.grader.accountId).map((g) => g.grade.agentId));
-    const { grades } = gradeLedger(ledger, BASELINE_AGENT_ID);
-    const rewards = splitRewards(grades, BigInt(this.d.config.env.CHAIN_REWARD_UNITS));
-    const msgs = gradeMessages(ledger, grades, rewards).filter((g) => !already.has(g.agentId));
-    for (const g of msgs) {
-      const { sequenceNumber } = await this.d.hcs.submit(this.d.config.grader, entry.topicId, g);
-      this.log(`[${chainId}] graded ${g.agentId}: skill ${g.links.reduce((s, l) => s + l.skill, 0).toFixed(3)}, reward ${g.rewardUnits} at seq ${sequenceNumber}`);
+    let plan = await this.d.store.gradePlan(chainId);
+    if (!plan) {
+      const { grades } = gradeLedger(ledger, BASELINE_AGENT_ID);
+      const rewards = rewardPlan(grades, BigInt(this.d.config.env.CHAIN_REWARD_UNITS), {
+        prior: await this.trackRecords(entry),
+        eligible: (id) => this.isPayable(id),
+        rules: this.rewardRules(),
+      });
+      plan = { chainId, createdAt: new Date().toISOString(), grades: gradeMessages(ledger, grades, rewards).map((message) => ({ message })) };
+      await this.d.store.saveGradePlan(plan);
     }
-    return msgs;
+    const onTopic = new Set(postedGrades(records, this.d.config.grader.accountId).map((g) => g.grade.agentId));
+    const posted: GradeMessage[] = [];
+    for (const g of plan.grades) {
+      // Skip what the topic shows, and what this operator already submitted (mirror lag).
+      if (onTopic.has(g.message.agentId) || g.seq !== undefined) continue;
+      const { sequenceNumber } = await this.d.hcs.submit(this.d.config.grader, entry.topicId, g.message);
+      g.seq = sequenceNumber;
+      await this.d.store.saveGradePlan(plan);
+      posted.push(g.message);
+      this.log(
+        `[${chainId}] graded ${g.message.agentId}: skill ${g.message.links.reduce((s, l) => s + l.skill, 0).toFixed(3)}, reward ${g.message.rewardUnits} at seq ${sequenceNumber}`,
+      );
+    }
+    return posted;
   }
 
   // ------------------------------------------------------------------ relay
@@ -276,8 +370,17 @@ export class Domino {
     const grades = postedGrades(records, this.d.config.grader.accountId)
       .filter((g) => BigInt(g.grade.rewardUnits) > 0n && dir.get(g.grade.agentId))
       .map((g) => ({ topicId: entry.topicId, seq: g.seq, grade: g.grade, payee: dir.get(g.grade.agentId)!.payee }));
-    if (grades.length === 0) return [];
-    const statuses = await this.d.relay.relay(grades);
+    if (grades.length === 0) {
+      if ((await this.d.store.gradePlan(chainId))?.grades.every((g) => g.seq !== undefined)) this.done.add(chainId);
+      return [];
+    }
+    const terminal = (seq: number) => ["executed", "rejected", "cancelled"].some((st) => echoed.has(`${seq}:${st}`));
+    const open = grades.filter((g) => !terminal(g.seq));
+    if (open.length === 0) {
+      this.done.add(chainId);
+      return [];
+    }
+    const statuses = await this.d.relay.relay(open);
     const fresh = statuses.filter((p) => !echoed.has(`${p.gradeSeq}:${p.status}`));
     for (const p of fresh) {
       await this.d.hcs.submit(this.d.config.grader, entry.topicId, p);
@@ -288,27 +391,45 @@ export class Domino {
 
   // ------------------------------------------------------------------- tick
 
-  /** One scheduler pass over every chain. Errors in one chain never stop the others. */
+  /**
+   * One scheduler pass over every chain. Errors in one chain or step never stop the others.
+   * Forecast rounds run in the background (one per chain) so a slow LLM round never delays
+   * resolutions or Kalshi boundary snapshots on other chains. Resolution (which takes the
+   * snapshots) runs before reveal, and finished chains are skipped.
+   */
   async tick(): Promise<void> {
     for (const entry of await this.d.store.chains()) {
       const id = entry.chainId;
-      try {
-        const deadline = Date.parse(entry.spec.commitDeadline);
-        const lead = this.d.config.env.FORECAST_LEAD_MIN * 60_000;
-        if (Date.now() < deadline) {
-          if (Date.now() >= deadline - lead) {
-            if (this.d.model) await this.forecast(id);
-            else await this.commitBaseline(id);
-          }
-          continue;
+      if (this.done.has(id)) continue;
+      const deadline = Date.parse(entry.spec.commitDeadline);
+      const lead = this.d.config.env.FORECAST_LEAD_MIN * 60_000;
+      if (Date.now() < deadline) {
+        if (Date.now() >= deadline - lead && !this.forecasting.has(id)) {
+          const job = (this.d.model ? this.forecast(id) : this.commitBaseline(id))
+            .catch((e: Error) => this.log(`[${id}] forecast error: ${e.message}`))
+            .finally(() => this.forecasting.delete(id));
+          this.forecasting.set(id, job);
         }
-        await this.reveal(id);
-        await this.resolve(id);
-        await this.grade(id);
-        await this.relay(id);
-      } catch (e) {
-        this.log(`[${id}] tick error: ${(e as Error).message}`);
+        continue;
       }
+      for (const [step, run] of [
+        ["resolve", () => this.resolve(id)],
+        ["reveal", () => this.reveal(id)],
+        ["grade", () => this.grade(id)],
+        ["relay", () => this.relay(id)],
+      ] as const) {
+        try {
+          await run();
+        } catch (e) {
+          this.log(`[${id}] ${step} error: ${(e as Error).message}`);
+        }
+      }
+      if (!this.d.relay && (await this.d.store.gradePlan(id))?.grades.every((g) => g.seq !== undefined)) this.done.add(id);
     }
+  }
+
+  /** Wait for background forecast rounds (tests and the sim's backfill). */
+  async settle(): Promise<void> {
+    await Promise.all([...this.forecasting.values()]);
   }
 }

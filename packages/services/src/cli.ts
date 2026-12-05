@@ -81,6 +81,13 @@ async function main() {
         for (;;) {
           await ensureHourly();
           await domino.tick();
+          if (rt.treasury) {
+            try {
+              await rt.treasury.approveReady();
+            } catch (e) {
+              console.error(`treasury approve: ${(e as Error).message}`);
+            }
+          }
           await new Promise((r) => setTimeout(r, interval));
         }
       }
@@ -93,6 +100,7 @@ async function main() {
           graderAccountId: config.grader.accountId,
           registryTopic: config.env.DOMINO_REGISTRY_TOPIC,
           network: config.env.HEDERA_NETWORK,
+          treasury: rt.treasury ? () => rt.treasury!.status() : undefined,
         }).listen(port, () => console.log(`Domino API on http://localhost:${port}/api/chains`));
         return; // keep serving
       }
