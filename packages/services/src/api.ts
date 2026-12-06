@@ -170,11 +170,42 @@ export function createApi(deps: ApiDeps) {
     res.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "not found" }));
   }
 
+  /**
+   * One-time state upload for a fresh server: a .tar.gz of the data directory (chains, forecasts,
+   * oracle captures). Needs the operator's API token, and is refused once the server has state,
+   * so it can never overwrite a running deployment. The process exits afterwards so the host
+   * restarts it with the daemon running on the new state.
+   */
+  async function seed(req: IncomingMessage, send: (s: number, b: unknown) => void) {
+    if (!deps.writeToken || req.headers.authorization !== `Bearer ${deps.writeToken}`) return send(401, { error: "seeding needs the operator's API token" });
+    const dir = process.env.DOMINO_DATA_DIR ?? ".domino";
+    const { existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    if (existsSync(join(dir, "chains.json"))) return send(409, { error: "this server already has state; refusing to overwrite it" });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const c of req) {
+      size += (c as Buffer).length;
+      if (size > 50 * 1024 * 1024) return send(413, { error: "seed too large" });
+      chunks.push(c as Buffer);
+    }
+    const { spawn } = await import("node:child_process");
+    const code = await new Promise<number>((resolve) => {
+      const tar = spawn("tar", ["-xzf", "-", "-C", dir], { stdio: ["pipe", "ignore", "inherit"] });
+      tar.on("close", (c) => resolve(c ?? 1));
+      tar.stdin.end(Buffer.concat(chunks));
+    });
+    if (code !== 0 || !existsSync(join(dir, "chains.json"))) return send(400, { error: `could not unpack the seed (tar exit ${code})` });
+    send(200, { ok: true, bytes: size, note: "restarting with the daemon on this state" });
+    setTimeout(() => process.exit(0), 1000);
+  }
+
   async function post(req: IncomingMessage, res: ServerResponse, url: URL) {
     const send = (status: number, body: unknown) => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(body, (_k, val) => (typeof val === "bigint" ? val.toString() : val)));
     };
+    if (url.pathname === "/api/admin/seed") return seed(req, send);
     if (!deps.markets && !url.pathname.startsWith("/api/agent/")) return send(404, { error: "markets are not enabled" });
     let body: Record<string, unknown>;
     try {
