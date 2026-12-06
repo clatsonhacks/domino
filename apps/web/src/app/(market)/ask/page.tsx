@@ -38,15 +38,12 @@ export default function AskPage() {
         />
         <Facts
           items={[
-            ["Tools", "17"],
+            ["Tools", "18"],
             ["Acts from", "your account"],
             ["Limits", "10 / 50 USDC"],
             ["Every action", "on Hedera"],
           ]}
         />
-        <div style={{ marginBottom: 28 }}>
-          <ConnectAI />
-        </div>
         <div className="dk-grid2">
           <div className="dk-card" style={{ minHeight: 560, display: "flex", flexDirection: "column" }}>
             <div className="dk-card__head">
@@ -102,6 +99,9 @@ export default function AskPage() {
               </div>
             </div>
           </div>
+        </div>
+        <div style={{ marginTop: 28 }}>
+          <ConnectAI />
         </div>
       </div>
     </section>

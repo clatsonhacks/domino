@@ -49,6 +49,9 @@ export type Phase = "scheduled" | "forecasting" | "sealed" | "resolving" | "fina
 const nowSec = () => Math.floor(Date.now() / 1000);
 /** How long one tick waits on a chain's resolve / reveal / grade / relay step before moving on. */
 const STEP_TIMEOUT_MS = 90_000;
+/** Abstentions that say nothing about the chain (the model was unavailable), so the round may run again. */
+const TRANSIENT = /(429|408|5\d\d|rate limit|timed? ?out|no reply|ECONN|fetch failed)/i;
+const RETRY_ROUND_MIN = 5;
 
 /**
  * The Domino operator: everything that moves a chain through its life.
@@ -213,6 +216,16 @@ export class Domino {
     if (Date.parse(entry.spec.commitDeadline) <= Date.now()) throw new Error("commit deadline has passed");
 
     let round = await this.d.store.round(chainId);
+    // A round where every agent abstained for a passing reason (rate limit, timeout) is run again
+    // while there is still time before the deadline, at most every RETRY_ROUND_MIN minutes.
+    if (round && round.agents.length > 0 && round.agents.every((a) => a.abstained && TRANSIENT.test(a.abstained))) {
+      const since = Date.now() - Date.parse(round.finishedAt ?? round.startedAt);
+      const left = Date.parse(entry.spec.commitDeadline) - Date.now();
+      if (since >= RETRY_ROUND_MIN * 60_000 && left >= 20 * 60_000) {
+        this.log(`[${chainId}] every agent abstained (${round.agents[0]!.abstained}); running the round again`);
+        round = undefined;
+      }
+    }
     if (!round) {
       const evidence = await gatherEvidence(entry.spec, { pyth: this.d.pyth, kalshi: this.d.kalshi });
       const profiles = SPECIALISTS.filter((p) => this.signerFor(p.id));
