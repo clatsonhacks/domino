@@ -13,6 +13,27 @@ import { CRITIC_SYSTEM, critiquePrompt, draftPrompt, revisionPrompt, specialistS
  */
 
 type Fetch = typeof globalThis.fetch;
+
+/** Each attempt gives up after this long, so one stuck request cannot hold a forecast round forever. */
+const REQUEST_TIMEOUT_MS = Number(process.env.GROQ_TIMEOUT_MS ?? 120_000);
+/** A Retry-After longer than this (e.g. a daily token limit) fails the call; the agent abstains. */
+const MAX_RETRY_WAIT_MS = Number(process.env.GROQ_MAX_RETRY_WAIT_MS ?? 90_000);
+/** Calls in flight at once across every agent and chain (the account's tokens-per-minute is small). */
+const CONCURRENCY = Math.max(1, Number(process.env.GROQ_CONCURRENCY ?? 2));
+let active = 0;
+const waiting: (() => void)[] = [];
+async function groqQueue<T>(fn: () => Promise<T>): Promise<T> {
+  // A finishing call hands its slot straight to the next waiter, so the count never overshoots.
+  if (active >= CONCURRENCY) await new Promise<void>((r) => waiting.push(r));
+  else active++;
+  try {
+    return await fn();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else active--;
+  }
+}
 type Effort = "low" | "medium" | "high";
 
 export interface GroqModelOptions {
@@ -66,33 +87,47 @@ export class GroqForecastModel implements ForecastModel {
     };
   }
 
-  /** One chat call with 429/5xx retries. Returns the message text. */
+  /**
+   * One chat call with 429/5xx retries. Returns the message text. Calls share a small queue (the
+   * account's per-minute token limit is low, and many agents at once only collide), each attempt
+   * has a timeout, and a long Retry-After (a daily limit) fails the call instead of stalling it.
+   */
   private async chat(messages: ChatMessage[], format: unknown, maxTokens = 8000): Promise<{ text: string; finish: string }> {
-    for (let attempt = 0; ; attempt++) {
-      const res = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
-        body: JSON.stringify({
-          model: this.model,
-          messages,
-          temperature: 0.4,
-          max_completion_tokens: maxTokens,
-          ...(this.model.includes("gpt-oss") ? { reasoning_effort: this.effort } : {}),
-          response_format: format,
-        }),
-      });
-      if ((res.status === 429 || res.status >= 500) && attempt < this.maxRetries) {
-        const hdr = Number(res.headers.get("retry-after"));
-        const waitMs = Number.isFinite(hdr) && hdr > 0 ? hdr * 1000 : Math.min(60_000, 2000 * 2 ** attempt);
-        await this.sleep(waitMs + 250);
-        continue;
-      }
+    return groqQueue(async () => {
+      for (let attempt = 0; ; attempt++) {
+        let res: Response;
+        try {
+          res = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
+            body: JSON.stringify({
+              model: this.model,
+              messages,
+              temperature: 0.4,
+              max_completion_tokens: maxTokens,
+              ...(this.model.includes("gpt-oss") ? { reasoning_effort: this.effort } : {}),
+              response_format: format,
+            }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          });
+        } catch (e) {
+          if ((e as Error).name === "TimeoutError" || (e as Error).name === "AbortError") throw new GroqError(408, `no reply within ${REQUEST_TIMEOUT_MS / 1000}s`);
+          throw e;
+        }
+        if ((res.status === 429 || res.status >= 500) && attempt < this.maxRetries) {
+          const hdr = Number(res.headers.get("retry-after"));
+          const waitMs = Number.isFinite(hdr) && hdr > 0 ? hdr * 1000 : Math.min(60_000, 2000 * 2 ** attempt);
+          if (waitMs > MAX_RETRY_WAIT_MS) throw new GroqError(res.status, `rate limited for ${Math.round(waitMs / 1000)}s`);
+          await this.sleep(waitMs + 250);
+          continue;
+        }
       const body = (await res.json().catch(() => ({}))) as ChatResponse;
       if (!res.ok) throw new GroqError(res.status, body.error?.message ?? `HTTP ${res.status}`, body.error?.code);
       const choice = body.choices?.[0];
       if (choice?.message?.refusal) throw new ModelRefusalError("groq", choice.message.refusal.slice(0, 80));
-      return { text: choice?.message?.content ?? "", finish: choice?.finish_reason ?? "" };
-    }
+        return { text: choice?.message?.content ?? "", finish: choice?.finish_reason ?? "" };
+      }
+    });
   }
 
   /** Ask for JSON matching `schema`: strict json_schema first, then plain json_object with the schema in the prompt. */

@@ -62,4 +62,23 @@ describe("GroqForecastModel", () => {
     const bad = new GroqForecastModel({ apiKey: "k", fetch: (async () => reply(JSON.stringify({ root: { p: "x" } }))) as any });
     await expect(bad.draft(SPECIALISTS[0]!, spec, evidence, await bad.research(), new Date())).rejects.toThrow(/schema/);
   });
+  it("fails fast on a long Retry-After instead of stalling the round", async () => {
+    const fetch = (async () => new Response("{}", { status: 429, headers: { "retry-after": "900" } })) as any;
+    const m = new GroqForecastModel({ apiKey: "k", fetch, sleep: async () => {} });
+    await expect(m.draft(SPECIALISTS[0]!, spec, evidence, await m.research(), new Date())).rejects.toThrow(/rate limited/);
+  });
+
+  it("runs at most two calls at once across agents", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const fetch = (async () => {
+      peak = Math.max(peak, ++inFlight);
+      await new Promise((r) => setTimeout(r, 20));
+      inFlight--;
+      return reply(JSON.stringify(draft));
+    }) as any;
+    const m = new GroqForecastModel({ apiKey: "k", fetch });
+    await Promise.all(SPECIALISTS.slice(0, 4).map((p) => m.draft(p, spec, evidence, { text: "", sources: [] }, new Date())));
+    expect(peak).toBe(2);
+  });
 });
