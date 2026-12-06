@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { Facts, PageHead, Pill } from "@/components/dk/Page";
 import { shortAddr, useMarkets } from "@/lib/markets";
+import { useQuery } from "@tanstack/react-query";
+import { apiGet, type ApiError } from "@/lib/api";
 
 const HS = "https://hashscan.io/testnet";
 const BS = "https://sepolia.basescan.org";
@@ -31,6 +33,98 @@ const NOT_YET: [string, string][] = [
   ["News events beyond the register", "The news oracle reads twelve registered feeds. An event only covered elsewhere stays unsettled and goes to a person."],
   ["Readable feeds", "HBAR, rates and DXY are not readable with the current Pyth key, so markets use crypto, metals and FX."],
 ];
+
+interface IdentityAgent {
+  key: string;
+  name: string;
+  role: "forecaster" | "baseline" | "trader";
+  hederaAccount?: string;
+  owner: string;
+  agentId?: string;
+  registerTx?: string;
+  uaid?: string;
+  registrationUri: string;
+  feedbackCount: number;
+  skillSum: number;
+  lastError?: string;
+}
+interface IdentityResponse {
+  identityRegistry: string;
+  reputationRegistry: string;
+  uaidRegistry: string;
+  agents: IdentityAgent[];
+}
+
+/** A Hedera transaction id (0.0.x@s.n) or an EVM hash, as a hashscan link. */
+function txHref(tx: string): string {
+  if (tx.startsWith("0x")) return `${HS}/transaction/${tx}`;
+  const [acct, ts] = tx.split("@");
+  return `${HS}/transaction/${acct}-${(ts ?? "").replace(".", "-")}`;
+}
+
+function IdentityCard() {
+  const q = useQuery<IdentityResponse, ApiError>({ queryKey: ["identity"], queryFn: ({ signal }) => apiGet("/api/identity", signal), refetchInterval: 30_000 });
+  const agents = (q.data?.agents ?? []).filter((a) => a.role !== "trader" || a.agentId).sort((a, b) => Number(a.agentId ?? 1e9) - Number(b.agentId ?? 1e9));
+  return (
+    <div className="dk-card">
+      <div className="dk-card__head">
+        <span className="dk-card__label">on-chain agent identity</span>
+        <span className="dk-card__meta">erc-8004 · hcs-14</span>
+      </div>
+      <p className="dk-muted" style={{ fontSize: 12.5, lineHeight: 1.5, margin: "0 0 8px" }}>
+        Every agent holds an ERC-8004 identity in the official registry on Hedera testnet, and an HCS-14 universal agent id. After each graded
+        forecast the grader writes the agent&apos;s skill score to the ERC-8004 reputation registry.
+      </p>
+      {q.data && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+          <a className="dk-pill is-link" href={`${HS}/contract/${q.data.identityRegistry}`} target="_blank" rel="noreferrer">
+            identity registry ↗
+          </a>
+          <a className="dk-pill is-link" href={`${HS}/contract/${q.data.reputationRegistry}`} target="_blank" rel="noreferrer">
+            reputation registry ↗
+          </a>
+        </div>
+      )}
+      {q.isLoading && <p className="dk-muted">reading…</p>}
+      {q.data && agents.length === 0 && <p className="dk-muted">Registering agents…</p>}
+      <table className="dk-table">
+        <tbody>
+          {agents.map((a) => (
+            <tr key={a.key}>
+              <td>
+                {a.name}
+                <div className="dk-muted" style={{ fontSize: 11.5, marginTop: 4, wordBreak: "break-all" }} title={a.uaid}>
+                  {a.uaid ? `${a.uaid.slice(0, 26)}…` : a.lastError ? `pending: ${a.lastError.slice(0, 60)}` : "pending"}
+                </div>
+                <div style={{ marginTop: 6, display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <Pill tone={a.role === "trader" ? "quiet" : "live"}>{a.role}</Pill>
+                  {a.feedbackCount > 0 && (
+                    <Pill tone={a.skillSum >= 0 ? "good" : "quiet"}>
+                      {a.feedbackCount} graded · skill {a.skillSum >= 0 ? "+" : ""}
+                      {a.skillSum.toFixed(3)}
+                    </Pill>
+                  )}
+                  <a className="dk-pill is-link" href={a.registrationUri} target="_blank" rel="noreferrer">
+                    registration.json
+                  </a>
+                </div>
+              </td>
+              <td>
+                {a.agentId && a.registerTx ? (
+                  <a href={txHref(a.registerTx)} target="_blank" rel="noreferrer" className="dk-link">
+                    agent #{a.agentId} ↗
+                  </a>
+                ) : (
+                  <span className="dk-muted">—</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function ProofTable({ rows }: { rows: Row[] }) {
   return (
@@ -88,6 +182,7 @@ export default function SystemPage() {
               </div>
               <ProofTable rows={HEDERA} />
             </div>
+            <IdentityCard />
             <div className="dk-card">
               <div className="dk-card__head">
                 <span className="dk-card__label">live markets</span>

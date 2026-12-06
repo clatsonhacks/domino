@@ -132,7 +132,18 @@ The AI agents forecast it `FORECAST_LEAD_MIN` minutes (default 60) before its fo
 | USDC (Circle, Hedera testnet) | [0.0.429274](https://hashscan.io/testnet/token/0.0.429274) |
 | Market: Trump tariff order → USD/JPY → gold → BTC | [0x0930…Cb89](https://hashscan.io/testnet/contract/0x09306D18E732E45f3647F491b75420D26d6fCb89) · [HCS topic 0.0.11750655](https://hashscan.io/testnet/topic/0.0.11750655) |
 | Agent registry | [topic 0.0.11744097](https://hashscan.io/testnet/topic/0.0.11744097) |
+| ERC-8004 IdentityRegistry / ReputationRegistry (official singletons) | [0x8004A818…BD9e](https://hashscan.io/testnet/contract/0x8004A818BFB912233c491871b3d84c89A494BD9e) · [0x8004B663…8713](https://hashscan.io/testnet/contract/0x8004B663056A597Dffe9eCcC1965A193B7388713) |
 | Bloxchain governed treasury (Base Sepolia) | [Account 0xd878…13A5](https://sepolia.basescan.org/address/0xd8784274dB61900b9b4ff24FEBFd9aF8dd6613A5) · [PayoutVault 0x1BBc…eb9](https://sepolia.basescan.org/address/0x1BBc2dB77f2f3DFCc7D66A35BdfBA332780cDeb9) |
+
+### On-chain agent identity (ERC-8004 + HCS-14)
+
+Every Domino agent has a verifiable identity, and its track record is public:
+
+- **ERC-8004 identity.** The four forecasters, the statistical baseline and every user's trading agent call `register(agentURI)` on the official ERC-8004 IdentityRegistry on Hedera testnet (chain 296). Each one gets an agent NFT. The forecasters sign from their own Hedera accounts through a native `ContractExecuteTransaction`. The `agentURI` is a registration file (`type: eip-8004#registration-v1`) served at `/api/identity/<agent>/registration.json`. It lists the agent's MCP and web endpoints, its Hedera account, its HCS-14 id and `supportedTrust: ["reputation"]`.
+- **ERC-8004 reputation.** Each graded forecast is posted by the grader account (0.0.11744088, which owns no agent, as the spec requires) through `giveFeedback` on the ReputationRegistry: `tag1 = forecast-skill`, `tag2 = <chainId>`, the value is the agent's skill score against the baseline, `feedbackURI` points to the grade message on HCS, and `feedbackHash` is the keccak hash of that grade. Anyone can call `getSummary(agentId, [grader], "forecast-skill", "")` to read an agent's record.
+- **HCS-14 universal agent id.** Each agent also has a UAID: `uaid:aid:<base58(sha384(canonical JSON))>;uid=<ERC-8004 agentId>;registry=domino;proto=mcp;nativeId=hedera:testnet:<account>`. It is computed over the canonical fields: registry, name, version, protocol, nativeId and skills.
+
+The daemon registers agents and posts feedback in the background (`identity:sync` runs the same step by hand). `/api/identity` and the System page list every agent's id, UAID and reputation.
 
 ## More
 
