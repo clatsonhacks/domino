@@ -106,6 +106,8 @@ export interface AgentIdentity {
   uaid?: string;
   registeredAt?: string;
   lastError?: string;
+  /** When the last failed attempt was made (failed agents back off). */
+  lastTriedAt?: string;
 }
 
 export interface FeedbackRecord {
@@ -301,6 +303,23 @@ export interface IdentitySyncDeps {
 }
 
 const MAX_PER_PASS = 6;
+/** Wait this long after a failed registration before trying that agent again. */
+const RETRY_MS = 15 * 60_000;
+const REGISTERED_TOPIC = keccak256(toHex("Registered(uint256,string,address)"));
+
+/**
+ * The first ERC-8004 identity `owner` registered in the last week, read from the registry's
+ * Registered events on the mirror node (which filters by topic only within a time range).
+ */
+export async function findRegistration(mirror: string, owner: Address, fetchImpl: typeof fetch = fetch): Promise<{ agentId: bigint; tx: string; owner: Address } | null> {
+  const now = Math.floor(Date.now() / 1000);
+  const topic2 = `0x${owner.slice(2).toLowerCase().padStart(64, "0")}`;
+  const url = `${mirror}/api/v1/contracts/${IDENTITY_REGISTRY}/results/logs?topic0=${REGISTERED_TOPIC}&topic2=${topic2}&timestamp=gte:${now - 7 * 86400 + 60}&timestamp=lte:${now}&order=asc&limit=1`;
+  const res = await fetchImpl(url, { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`mirror node: HTTP ${res.status}`);
+  const log = ((await res.json()) as { logs?: { topics: string[]; transaction_hash: string }[] }).logs?.[0];
+  return log ? { agentId: BigInt(log.topics[1]!), tx: log.transaction_hash, owner } : null;
+}
 
 /**
  * One pass: register agents that have no ERC-8004 identity yet (from their own keys), then
@@ -312,6 +331,7 @@ export async function syncIdentities(d: IdentitySyncDeps): Promise<{ registered:
   const s = await d.store.read();
   let registered = 0;
   let feedback = 0;
+  const mirror = (d.mirrorBase ?? "https://testnet.mirrornode.hedera.com").replace(/\/$/, "");
 
   // Forecasters sign as their own Hedera accounts (the same accounts that sign their HCS commits).
   const wanted: (AgentIdentity & { signer: IdentitySigner })[] = d.forecasters.map((f) => ({
@@ -346,9 +366,14 @@ export async function syncIdentities(d: IdentitySyncDeps): Promise<{ registered:
       if (cur.agentId) continue;
     }
     if (registered >= MAX_PER_PASS) continue;
+    // a failed attempt (e.g. an unfunded wallet) waits before the next try
+    if (cur?.lastTriedAt && Date.now() - Date.parse(cur.lastTriedAt) < RETRY_MS) continue;
     const { signer, ...base } = w;
     try {
-      const r = await registerIdentity(signer, registrationUri(d.links, w.key));
+      // Idempotent: if this signer already holds an identity (a restart between the transaction
+      // and the state write), adopt its first one instead of minting another.
+      const ownerAddr = signer.kind === "evm" ? privateKeyToAccount(signer.key).address : longZero(signer.accountId);
+      const r = (await findRegistration(mirror, ownerAddr)) ?? (await registerIdentity(signer, registrationUri(d.links, w.key)));
       const id = r.agentId.toString();
       const skills = w.role === "trader" ? [17, 21, 33] : [0, 7, 33];
       s.agents[w.key] = {
@@ -362,7 +387,7 @@ export async function syncIdentities(d: IdentitySyncDeps): Promise<{ registered:
       registered++;
       log(`ERC-8004: ${w.key} registered as agent #${id} (${r.tx})`);
     } catch (e) {
-      s.agents[w.key] = { ...base, lastError: (e as Error).message.split(/\r?\n/)[0]!.slice(0, 300) };
+      s.agents[w.key] = { ...base, lastError: (e as Error).message.split(/\r?\n/)[0]!.slice(0, 300), lastTriedAt: new Date().toISOString() };
       log(`ERC-8004: ${w.key} not registered: ${s.agents[w.key]!.lastError}`);
     }
     await d.store.write(s);
@@ -370,7 +395,6 @@ export async function syncIdentities(d: IdentitySyncDeps): Promise<{ registered:
 
   if (d.grader) {
     const grader: IdentitySigner = { kind: "hedera", ...d.grader };
-    const mirror = (d.mirrorBase ?? "https://testnet.mirrornode.hedera.com").replace(/\/$/, "");
     for (const g of await d.postedGrades()) {
       if (feedback >= MAX_PER_PASS) break;
       const k = `${g.chainId}:${g.agentId}`;

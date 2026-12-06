@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { AGENT_REGISTRY, base58, evmKey, registrationFile, uaid } from "../src/identity.js";
+import { findRegistration, longZero } from "../src/identity.js";
 
 describe("HCS-14 UAID", () => {
   it("base58 matches the Bitcoin alphabet vectors", () => {
@@ -38,5 +39,22 @@ describe("ERC-8004", () => {
     expect(AGENT_REGISTRY).toBe("eip155:296:0x8004A818BFB912233c491871b3d84c89A494BD9e");
     expect(f.services.map((s) => s.name)).toEqual(["web", "MCP", "HCS-14", "Hedera account"]);
     expect(f.supportedTrust).toEqual(["reputation"]);
+  });
+});
+
+describe("findRegistration", () => {
+  it("adopts the first Registered event for the owner, and returns null when there is none", async () => {
+    const urls: string[] = [];
+    const hit = (async (u: string) => {
+      urls.push(u);
+      return new Response(JSON.stringify({ logs: [{ topics: ["0xca", "0x" + (586).toString(16).padStart(64, "0"), "0x"], transaction_hash: "0xabc" }] }));
+    }) as unknown as typeof fetch;
+    const r = await findRegistration("https://mirror", longZero("0.0.11744083"), hit);
+    expect(r?.agentId).toBe(586n);
+    expect(r?.tx).toBe("0xabc");
+    expect(urls[0]).toContain("topic2=0x0000000000000000000000000000000000000000000000000000000000b33353");
+    expect(urls[0]).toContain("order=asc&limit=1");
+    const miss = (async () => new Response(JSON.stringify({ logs: [] }))) as unknown as typeof fetch;
+    expect(await findRegistration("https://mirror", longZero("0.0.11744083"), miss)).toBeNull();
   });
 });
