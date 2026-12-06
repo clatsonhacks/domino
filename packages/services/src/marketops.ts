@@ -17,6 +17,10 @@ export interface MarketRequest {
   address?: string;
   createdAt?: string;
   lastError?: string;
+  /** What the market's opening prices came from. */
+  openedFrom?: "consensus" | "baseline";
+  /** Markets this chain had before a reopen (cancelled; their traders get their spend back). */
+  previous?: string[];
 }
 
 export interface MarketListing {
@@ -92,7 +96,30 @@ export async function createMarketOps(deps: {
       let created = 0;
       for (const entry of (await deps.store.chains()) as (ChainEntry & { market?: MarketRequest })[]) {
         const req = entry.market;
-        if (!req || req.address) continue;
+        if (!req) continue;
+        if (req.address) {
+          // MARKETS_REOPEN=chainId,...: a market that opened from the baseline before the agents
+          // finished is cancelled (traders are refunded) and reopened from their consensus.
+          const reopen = (process.env.MARKETS_REOPEN ?? "").split(",").map((x) => x.trim());
+          if (!reopen.includes(entry.chainId) || req.openedFrom === "consensus" || !resolverKey) continue;
+          if (Date.now() >= Date.parse(entry.spec.commitDeadline)) continue;
+          const r0 = await deps.store.round(entry.chainId);
+          if (!r0?.consensus) continue;
+          try {
+            await client(req.network, resolverKey).cancel(req.address as Address);
+            log(`[${entry.chainId}] cancelled ${req.address} (opened from the baseline) to reopen from the agents' consensus`);
+          } catch (e) {
+            const msg = (e as Error).message.split("\n")[0]!;
+            if (!/WrongStatus/i.test(msg)) {
+              req.lastError = `cancel: ${msg}`;
+              await deps.store.updateChain(entry);
+              continue;
+            }
+          }
+          req.previous = [...(req.previous ?? []), req.address];
+          delete req.address;
+          await deps.store.updateChain(entry);
+        }
         if (Date.now() >= Date.parse(entry.spec.commitDeadline)) continue; // too late to open fairly
         const round = await deps.store.round(entry.chainId);
         const forecast = round?.consensus ?? round?.baseline;
@@ -115,6 +142,7 @@ export async function createMarketOps(deps: {
           });
           req.address = r.market;
           req.createdAt = new Date().toISOString();
+          req.openedFrom = round?.consensus ? "consensus" : "baseline";
           delete req.lastError;
           created++;
           log(`[${entry.chainId}] market opened on ${req.network} at ${r.market} from the ${round?.consensus ? "agents' consensus" : "baseline"}`);
