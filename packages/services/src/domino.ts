@@ -47,6 +47,8 @@ export interface DominoDeps extends Omit<ResolverDeps, "store"> {
 export type Phase = "scheduled" | "forecasting" | "sealed" | "resolving" | "final" | "graded";
 
 const nowSec = () => Math.floor(Date.now() / 1000);
+/** How long one tick waits on a chain's resolve / reveal / grade / relay step before moving on. */
+const STEP_TIMEOUT_MS = 90_000;
 
 /**
  * The Domino operator: everything that moves a chain through its life.
@@ -57,6 +59,7 @@ export class Domino {
   private readonly log: (msg: string) => void;
   /** Forecast rounds in flight (LLM rounds take minutes; they never block the tick). */
   private readonly forecasting = new Map<string, Promise<unknown>>();
+  private readonly stepsInFlight = new Set<string>();
   /** Chains that are graded with every payout settled: skipped by the tick. */
   private readonly done = new Set<string>();
 
@@ -410,20 +413,24 @@ export class Domino {
    * snapshots) runs before reveal, and finished chains are skipped.
    */
   async tick(): Promise<void> {
-    for (const entry of await this.d.store.chains()) {
+    const chains = await this.d.store.chains();
+    const lead = this.d.config.env.FORECAST_LEAD_MIN * 60_000;
+    // Start due forecasts first, so a slow step on an older chain never keeps a new chain waiting.
+    for (const entry of chains) {
+      const id = entry.chainId;
+      const deadline = Date.parse(entry.spec.commitDeadline);
+      if (Date.now() < deadline && Date.now() >= deadline - lead && !this.forecasting.has(id)) {
+        this.log(`[${id}] forecasting`);
+        const job = (this.d.model ? this.forecast(id) : this.commitBaseline(id))
+          .catch((e: Error) => this.log(`[${id}] forecast error: ${e.message}`))
+          .finally(() => this.forecasting.delete(id));
+        this.forecasting.set(id, job);
+      }
+    }
+    for (const entry of chains) {
       const id = entry.chainId;
       if (this.done.has(id)) continue;
-      const deadline = Date.parse(entry.spec.commitDeadline);
-      const lead = this.d.config.env.FORECAST_LEAD_MIN * 60_000;
-      if (Date.now() < deadline) {
-        if (Date.now() >= deadline - lead && !this.forecasting.has(id)) {
-          const job = (this.d.model ? this.forecast(id) : this.commitBaseline(id))
-            .catch((e: Error) => this.log(`[${id}] forecast error: ${e.message}`))
-            .finally(() => this.forecasting.delete(id));
-          this.forecasting.set(id, job);
-        }
-        continue;
-      }
+      if (Date.now() < Date.parse(entry.spec.commitDeadline)) continue;
       for (const [step, run] of [
         ["resolve", () => this.resolve(id)],
         ["reveal", () => this.reveal(id)],
@@ -431,7 +438,17 @@ export class Domino {
         ["relay", () => this.relay(id)],
       ] as const) {
         try {
-          await run();
+          // A step that hangs (an RPC or mirror-node read that never answers) must not stop the loop.
+          // A step still running from an earlier pass is not started again (no double posts).
+          const key = `${id}:${step}`;
+          if (this.stepsInFlight.has(key)) continue;
+          const job = run().finally(() => this.stepsInFlight.delete(key));
+          this.stepsInFlight.add(key);
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            job,
+            new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`still running after ${STEP_TIMEOUT_MS / 1000}s; moving on`)), STEP_TIMEOUT_MS))),
+          ]).finally(() => clearTimeout(timer));
         } catch (e) {
           this.log(`[${id}] ${step} error: ${(e as Error).message}`);
         }
