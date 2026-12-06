@@ -234,6 +234,12 @@ async function send(signer: IdentitySigner, to: Address, data: Hex, gas: number)
   }
 }
 
+/** The long-zero EVM address of a Hedera account id ("0.0.11744083" → 0x…b33353). */
+export function longZero(accountId: string): Address {
+  const num = BigInt(accountId.split(".").pop()!);
+  return `0x${num.toString(16).padStart(40, "0")}` as Address;
+}
+
 /** Register `agentURI` in the IdentityRegistry, signed by the agent itself. Returns the new agent id and its owner. */
 export async function registerIdentity(signer: IdentitySigner, agentURI: string): Promise<{ agentId: bigint; tx: string; owner: Address }> {
   const data = encodeFunctionData({ abi: identityAbi, functionName: "register", args: [agentURI] });
@@ -246,7 +252,18 @@ export async function registerIdentity(signer: IdentitySigner, agentURI: string)
     if (!ev) throw new Error(`no Registered event in ${r.tx}`);
     agentId = ev.args.agentId;
   }
-  const owner = await identityClients().pub.readContract({ address: IDENTITY_REGISTRY, abi: identityAbi, functionName: "ownerOf", args: [agentId] });
+  // The registration is done once the transaction confirms: never let the owner lookup fail it,
+  // or the caller would register the same agent again. The JSON-RPC relay can lag the consensus
+  // node by a few seconds, so ownerOf may revert right after; fall back to the signer's address.
+  let owner: Address = signer.kind === "evm" ? privateKeyToAccount(signer.key).address : longZero(signer.accountId);
+  for (let i = 0; i < 3; i++) {
+    try {
+      owner = await identityClients().pub.readContract({ address: IDENTITY_REGISTRY, abi: identityAbi, functionName: "ownerOf", args: [agentId] });
+      break;
+    } catch {
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+  }
   return { agentId, tx: r.tx, owner };
 }
 
