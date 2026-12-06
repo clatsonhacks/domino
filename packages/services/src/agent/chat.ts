@@ -106,6 +106,14 @@ export async function agentChat(
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({ model, messages, tools, tool_choice: "auto", temperature: 0.2, max_completion_tokens: 2000 }),
       });
+      if (res.status === 413) {
+        // Over the model's per-request token cap: halve the tool results (largest first) and try again.
+        const toolMsgs = messages.filter((m) => m.role === "tool" && typeof m.content === "string" && m.content.length > 2000);
+        if (toolMsgs.length === 0) break;
+        for (const m of toolMsgs) m.content = `${(m.content as string).slice(0, Math.max(1500, Math.floor((m.content as string).length / 2)))} …(cut to fit)`;
+        attempt--;
+        continue;
+      }
       if (res.status !== 429) break;
       const ra = Number(res.headers.get("retry-after"));
       if (model !== fallback && (ra > 30 || /per day|TPD/i.test(await res.clone().text()))) {
@@ -131,7 +139,7 @@ export async function agentChat(
       const output = r.ok ? r.result : r.error;
       steps.push({ tool: call.function.name, input, ok: r.ok, output });
       const text = JSON.stringify(output, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
-      messages.push({ role: "tool", tool_call_id: call.id, content: (r.ok ? text : `ERROR: ${output}`).slice(0, 12_000) });
+      messages.push({ role: "tool", tool_call_id: call.id, content: (r.ok ? text : `ERROR: ${output}`).slice(0, 7_000) });
     }
   }
   return { reply: "I stopped after several steps without finishing; please narrow the request.", steps };
