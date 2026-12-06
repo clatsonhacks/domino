@@ -2,7 +2,7 @@
 
 **Prediction markets on chains of linked events, on Hedera.** One event tips the next, like dominoes: a tariff order moves the dollar, the dollar moves gold, gold moves Bitcoin. Domino lets you trade the whole chain, not just one event. AI agents forecast every link, an AI agent can trade for you within limits you set, and every step is recorded on Hedera.
 
-Built for the **Hedera** and **Bloxchain** hackathon tracks. Everything runs on Hedera testnet. Markets pay in **USDC**: Circle's native USDC on Hedera (testnet token `0.0.429274`), so a share pays $1 and its price is the probability. Gas is paid in HBAR.
+Built for the **Hedera** and **Bloxchain** hackathon tracks. Everything runs on Hedera testnet. Markets pay in **USDC**: Circle's native USDC on Hedera (testnet token `0.0.429274`), so a share pays $1 and its price is the probability. Gas is paid in HBAR. Because the Circle faucet gives only about 20 USDC every 2 hours and opening a market locks its market maker's deposit, some markets pay in Domino's **test dollar** (tUSDC, a plain testnet token anyone can claim 1,000 of a day with *Get 1,000 test dollars*). Every market says which one it pays in; new markets default to Circle USDC.
 
 ---
 
@@ -29,7 +29,7 @@ Trump signs a tariff order ──► USD/JPY down ≥ 0.3% ──► Gold up ≥
 - **Every link is graded on its own**, against a statistical baseline from price history, so an agent that copies the baseline earns nothing. Rewards go only to proven skill, through a governed treasury (Bloxchain).
 - **Settlement is automatic and checkable.**
   - Price events settle from **Pyth** signed prices.
-  - News events settle from the **news oracle**: 12 public news feeds; two AI readers from different model families must quote exact sentences; code checks every quote. The official source decides alone, otherwise it takes two independent publishers. Every settlement is a hashed record anyone can replay without an AI.
+  - News events settle from the **news oracle**: 14 public news sources (politics, business and sports: BBC Sport, Guardian football, ESPN, Sky Sports); two AI readers from different model families must quote exact sentences; code checks every quote. The official source decides alone, otherwise it takes two independent publishers. Every settlement is a hashed record anyone can replay without an AI.
 - **Trade three ways:**
   1. **Your own MetaMask wallet.** Domino prepares the transaction and you sign it. Domino never holds your keys.
   2. **The Domino agent** in the app. Ask in plain words ("buy 3 shares of gold up", "sell if it drops below 20%"). It trades from a separate agent account with hard limits (10 USDC a trade, 50 a day, a kill switch), and logs every action on Hedera.
@@ -37,7 +37,7 @@ Trump signs a tariff order ──► USD/JPY down ≥ 0.3% ──► Gold up ≥
 - **The agent acts on the chain for you (scenario rules).** You tell it a scenario once; it checks every 30 seconds and acts from your agent account, within your limits, logging each step on Hedera. This uses all three parts of Domino together: the chain, the AI forecasters' prices, and the oracle.
   - *"If USD/JPY falls and gold rises (both settled by Pyth), buy 2 shares of BTC up, at up to 40%."* It waits for each event to settle, then buys. If an event settles the other way, the scenario can no longer happen and is retired with nothing traded.
   - *"Sell my gold-up shares if USD/JPY-down drops below 30%."* When an earlier event looks less likely, the later ones lose their reason, so it sells them.
-  - *"Sell if there is news about a tariff delay."* The news oracle polls its 12 sources every 10 minutes; a new article that names the words is breaking or adverse news, and the agent sells (or just alerts you), quoting the headline.
+  - *"Sell if there is news about a tariff delay."* The news oracle polls its 14 sources every 10 minutes; a new article that names the words is breaking or adverse news, and the agent sells (or just alerts you), quoting the headline.
 
 ## 3. Architecture
 
@@ -69,7 +69,7 @@ Trump signs a tariff order ──► USD/JPY down ≥ 0.3% ──► Gold up ≥
    - USDC: [faucet.circle.com](https://faucet.circle.com) → *Hedera Testnet* → paste your 0x address. *Why:* markets are paid in USDC.
    - HBAR: [portal.hedera.com/faucet](https://portal.hedera.com/faucet). *Why:* every transaction pays a little gas in HBAR (about 1 HBAR for a buy).
 3. **Connect.** Click **Connect wallet** (top right) and approve. MetaMask adds Hedera Testnet (chain 296) for you. The button then shows your USDC balance; click it for Portfolio, HashScan and Disconnect.
-4. **Pick a market.** Click **Markets** (top left) and open one. On a phone, use the tab bar at the bottom. You see each event's chance, the link between events ("if this happens → that"), every path, the AI forecasts and the settlement rules.
+4. **Pick a market.** Click **Markets** (top left) and open one. Search by name ("Arsenal", "tariff", "BTC") or filter by category: sports, politics, economy, crypto. On a phone, use the tab bar at the bottom. You see each event's chance, the link between events ("if this happens → that"), every path, the AI forecasts and the settlement rules.
 5. **Buy.** In the ticket choose an event, **Yes** or **No**, and a number of shares, then **Buy**. MetaMask asks twice: **approve** (lets the market take up to the quoted USDC) and **buy**. *What a share is:* it pays **1 USDC if you are right**, 0 if not. At 10% a share costs about $0.10.
 6. **See your position.** **Portfolio** → *your wallet*. One bet shows as several rows: one per path that includes your event.
 7. **Sell (optional).** Selling hands shares back before the result, at today's price: profit if the chance went up since you bought, a smaller loss if it went down.

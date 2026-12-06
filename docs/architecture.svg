@@ -60,14 +60,14 @@
   <rect class="box" x="400" y="310" width="740" height="110" rx="12" stroke="#7c3aed" stroke-width="1.6"/>
   <text class="t" x="420" y="340">Daemon · every 30 seconds</text>
   <text class="s" x="420" y="364">registrar · AI forecasters (seal, then reveal) · market opener · resolver · grader</text>
-  <text class="s" x="420" y="384">market relay · scenario rules (your agent acts within limits) · news oracle (12 feeds, every 10 min)</text>
+  <text class="s" x="420" y="384">market relay · scenario rules (your agent acts within limits) · news oracle (14 sources, every 10 min)</text>
   <text class="s" x="420" y="404">all three read and write the same state</text>
 
   <!-- inputs -->
   <rect class="box" x="40" y="340" width="300" height="46" rx="10"/>
   <text class="t" x="58" y="368" style="font-size:14px">Pyth signed prices</text>
   <rect class="box" x="40" y="400" width="300" height="46" rx="10"/>
-  <text class="t" x="58" y="428" style="font-size:14px">12 public news feeds</text>
+  <text class="t" x="58" y="428" style="font-size:14px">14 news sources · incl. sports</text>
   <rect class="box" x="40" y="460" width="300" height="46" rx="10"/>
   <text class="t" x="58" y="488" style="font-size:14px">Groq / Claude LLMs</text>
 

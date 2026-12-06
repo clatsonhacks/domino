@@ -109,7 +109,8 @@ Prediction markets on linked event chains, on **Hedera testnet**. One market mak
 |---|---|
 | Market factory (Hedera testnet); every market pays in **USDC** (Circle, HTS 0.0.429274) | [0xdd4f…0fe7](https://hashscan.io/testnet/contract/0xdd4f282cfdf0490d780e433ae38fe836b59d0fe7) |
 | Earlier factory, paid in native HBAR (history) | [0xbf4b…ad4f](https://hashscan.io/testnet/contract/0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f) |
-| Earlier factory, paid in the retired test token tUSDC (history only) | [0x29b5…ec12](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
+| Test-dollar factory (network `hedera-tusdc`): markets the USDC faucet cannot fund pay in tUSDC ([0xd60e…a7c9](https://hashscan.io/testnet/contract/0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9), 1,000 free a day) | [0xbded…e42d](https://hashscan.io/testnet/contract/0xbded61874a314546e7aeb9435046f2a2a597e42d) |
+| Earlier factory, paid in tUSDC before the Circle switch (history only) | [0x29b5…ec12](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
 | Live market on a BTC → ETH chain | [0x025b…D8fE](https://hashscan.io/testnet/contract/0x025bd2bB3A2B3258567b1020600ce040B488D8fE) |
 
 Proven live: when BTC resolved up on HCS, the relay reported it to the market 36 seconds later and "ETH up" repriced from 7.9% to 21.9%, the agents' P(ETH up | BTC up), with no human step.
@@ -184,7 +185,7 @@ pnpm test:contracts     # Foundry
 
 ## Known limits
 
-- The news oracle reads only its 12 registered feeds; an event reported nowhere else stays unsettled until the give-up time, then goes to a person.
+- The news oracle reads only its 14 registered sources; an event reported nowhere else stays unsettled until the give-up time, then goes to a person.
 - Kalshi shifts are resolved from resolver snapshots at the window boundaries (hashed into the evidence), not from an exchange-signed source.
 - Pyth Hermes requires an API key since the Aug 26, 2026 Core upgrade, and each key is limited to the feeds in its plan.
 - Evidence history is short (about 7 samples per node over 10 days for multi-hour chains), so the baseline falls back to base rates for most conditionals.
