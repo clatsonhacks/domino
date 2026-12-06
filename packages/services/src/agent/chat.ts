@@ -41,7 +41,8 @@ invest in SOL", "is gold a good bet?", "what about Arsenal?"), call advise with 
 then answer in this shape:
 - What drives it: the chain of earlier events in order, with when each settles, and the numbers that matter: its odds
   now vs if the event before it happens vs if it does not (and if every earlier event happens). Say plainly when the
-  link is strong (a big gap) or weak.
+  link is strong (a big gap) or weak. Each event means exactly what its label says ("USD/JPY down", "Gold up"):
+  never state a direction, cause or outcome that the labels and the tool's numbers do not give.
 - What you are hearing: one line on relevant headlines or background insights, if any; say so when there is no news.
 - Whether the AI agents forecast this chain or it is priced from the statistical baseline only.
 - Your suggestion: ONE concrete action with a size inside the account limits and its cost, e.g. "buy 3 shares of

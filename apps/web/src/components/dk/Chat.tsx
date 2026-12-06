@@ -67,7 +67,7 @@ export function Thread({ messages, busy, intro, onReply }: { messages: Msg[]; bu
             <div className="dk-msg__who">domino agent</div>
             {m.error ? m.content : <Rich text={m.content} />}
             {m.steps && <Steps steps={m.steps} />}
-            {onReply && !busy && !m.error && i === messages.length - 1 && ASKS.test(m.content.trim()) && (
+            {onReply && !busy && !m.error && i === messages.length - 1 && ASKS.test(m.content.replace(/[*_`]/g, "").trim()) && (
               <div className="dk-confirm">
                 <button type="button" className="dk-btn is-sm" onClick={() => onReply("Yes, do it.")}>
                   Yes, do it
