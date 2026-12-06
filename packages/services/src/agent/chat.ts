@@ -74,7 +74,9 @@ export async function agentChat(
   const apiKey = opts.apiKey ?? process.env.GROQ_API_KEY;
   if (!apiKey) throw new Error("the agent window needs GROQ_API_KEY on the server");
   const fetchImpl = opts.fetch ?? globalThis.fetch;
-  const model = opts.model ?? process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
+  let model = opts.model ?? process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
+  /** When the main model's daily token budget is spent, the chat carries on with a smaller model (its own budget). */
+  const fallback = process.env.CHAT_FALLBACK_MODEL ?? "openai/gpt-oss-20b";
   const tools = toolSchemas().map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
   const messages: ApiMessage[] = [
     {
@@ -97,6 +99,11 @@ export async function agentChat(
       });
       if (res.status !== 429) break;
       const ra = Number(res.headers.get("retry-after"));
+      if (model !== fallback && (ra > 30 || /per day|TPD/i.test(await res.clone().text()))) {
+        model = fallback; // a daily limit will not clear in time: switch now instead of waiting
+        attempt--;
+        continue;
+      }
       await new Promise((r) => setTimeout(r, Math.min(20_000, (Number.isFinite(ra) && ra > 0 ? ra : 2 ** attempt) * 1000)));
     }
     if (!res!.ok) throw new Error(`model error: HTTP ${res!.status} ${(await res!.text()).slice(0, 200)}`);
