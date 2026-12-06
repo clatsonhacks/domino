@@ -55,6 +55,7 @@ export default function AskPage() {
               <Thread
                 messages={chat.messages}
                 busy={chat.busy}
+                onReply={(t) => void chat.send(t)}
                 intro={
                   <div>
                     <p className="dk-card__body" style={{ marginBottom: 16 }}>

@@ -46,7 +46,10 @@ function Steps({ steps }: { steps: Step[] }) {
   );
 }
 
-export function Thread({ messages, busy, intro }: { messages: Msg[]; busy: boolean; intro?: ReactNode }) {
+/** The agent's last line asks for a decision ("Shall I?"): offer one-click answers. */
+const ASKS = /(shall i|should i|want me to|would you like|do you want|go ahead|confirm|set (it|that) up)[^?]*\?\s*$/i;
+
+export function Thread({ messages, busy, intro, onReply }: { messages: Msg[]; busy: boolean; intro?: ReactNode; onReply?: (text: string) => void }) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     void end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -64,6 +67,16 @@ export function Thread({ messages, busy, intro }: { messages: Msg[]; busy: boole
             <div className="dk-msg__who">domino agent</div>
             {m.error ? m.content : <Rich text={m.content} />}
             {m.steps && <Steps steps={m.steps} />}
+            {onReply && !busy && !m.error && i === messages.length - 1 && ASKS.test(m.content.trim()) && (
+              <div className="dk-confirm">
+                <button type="button" className="dk-btn is-sm" onClick={() => onReply("Yes, do it.")}>
+                  Yes, do it
+                </button>
+                <button type="button" className="dk-btn is-ghost is-sm" onClick={() => onReply("No, not now.")}>
+                  No
+                </button>
+              </div>
+            )}
           </div>
         ),
       )}

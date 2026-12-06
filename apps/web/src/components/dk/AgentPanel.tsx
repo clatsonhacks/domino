@@ -57,6 +57,7 @@ export function AgentPanel() {
             <Thread
               messages={chat.messages}
               busy={chat.busy}
+              onReply={(t) => void chat.send(t)}
               intro={
                 <div className="dk-msg is-bot">
                   <div className="dk-msg__who">domino agent</div>
