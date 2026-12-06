@@ -58,6 +58,12 @@ export interface AgentAccount {
   userId: string;
   apiKeyHash: string;
   label?: string;
+  /** A short name the user (or the agent, from the first chat) gave this agent, like a chat title. */
+  name?: string;
+  /** What this agent is for, in one sentence; helps the user tell their agents apart and monitor them. */
+  purpose?: string;
+  /** Who wrote name and purpose: the user, or the agent summarising the first conversation. */
+  profileBy?: "user" | "agent";
   network: "hedera-testnet";
   address: Address;
   privateKey: Hex;

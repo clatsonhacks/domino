@@ -105,3 +105,44 @@ export async function agentChat(
   }
   return { reply: "I stopped after several steps without finishing; please narrow the request.", steps };
 }
+
+/**
+ * A name and purpose for an agent account from its first conversation, like a chat title, so the
+ * user can tell their agents apart. Returns undefined when the chat says nothing about a goal yet.
+ */
+export async function profileFromChat(
+  history: ChatMessage[],
+  opts: { apiKey?: string; model?: string; fetch?: typeof globalThis.fetch } = {},
+): Promise<{ name: string; purpose: string } | undefined> {
+  const apiKey = opts.apiKey ?? process.env.GROQ_API_KEY;
+  const said = history.filter((m) => m.role === "user").map((m) => m.content.slice(0, 600)).join(" / ");
+  if (!apiKey || said.trim().length < 12) return undefined;
+  const res = await (opts.fetch ?? globalThis.fetch)("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model: opts.model ?? process.env.GROQ_MODEL ?? "openai/gpt-oss-120b",
+      temperature: 0.2,
+      max_completion_tokens: 400,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content:
+            'A user is talking to their trading agent on Domino, a prediction market of linked events. From what the user said, write a title for this agent like a chat title. Reply with JSON {"name": "2 to 5 words", "purpose": "one sentence, at most 140 characters, on what the user wants this agent to do"}. If the user only greeted or asked nothing specific, reply {"name": "", "purpose": ""}.',
+        },
+        { role: "user", content: said },
+      ],
+    }),
+  });
+  if (!res.ok) return undefined;
+  const body = (await res.json()) as { choices: { message: { content: string | null } }[] };
+  try {
+    const p = JSON.parse(body.choices[0]?.message.content ?? "{}") as { name?: unknown; purpose?: unknown };
+    const name = typeof p.name === "string" ? p.name.trim().slice(0, 40) : "";
+    const purpose = typeof p.purpose === "string" ? p.purpose.trim().slice(0, 200) : "";
+    return name && purpose ? { name, purpose } : undefined;
+  } catch {
+    return undefined;
+  }
+}

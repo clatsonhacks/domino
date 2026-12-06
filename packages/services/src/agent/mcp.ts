@@ -32,7 +32,10 @@ chain, so when an earlier event resolves, the later events reprice at once.
   (Pyth or the news oracle), when an event's odds cross a level, or when the news oracle captures breaking news with
   given words (sources are polled every 10 minutes), it buys or sells a later event, or just alerts. Use it for
   "if X and then Y happen, buy Z", "sell my Z if X drops below 30%", "sell if there is news about a tariff delay".
-  set_rule is the simple form: stop-loss / take-profit on one event's own price.`;
+  set_rule is the simple form: stop-loss / take-profit on one event's own price.
+- Each agent account has a name and a purpose, like a chat title, so the user can tell their agents apart. If
+  get_account shows no purpose, call describe_agent once with a 2 to 5 word name and a one-sentence purpose that
+  sums up what the user wants this agent to do.`;
 
 const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x), 2);
 

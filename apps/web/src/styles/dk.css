@@ -442,3 +442,16 @@
 .dk-walletmenu a:hover, .dk-walletmenu button:hover { background: rgba(255,255,255,0.06); }
 .dk-walletmenu .is-danger { color: #ff9b85; }
 .dk-walletbox__err button { position: absolute; top: 6px; right: 8px; color: inherit; font-size: 16px; line-height: 1; background: none; }
+
+/* agent key: large, selectable, one-click copy; and the list of this browser's agents */
+.dk-keybox { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: rgba(139,92,246,0.08); box-shadow: inset 0 0 0 1px rgba(167,139,250,0.55); }
+.dk-keybox__head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dk-keybox__key { display: block; padding: 12px; border-radius: 10px; background: #0d0d0f; box-shadow: inset 0 0 0 1px var(--hair); font-family: var(--f-mono); font-size: 13px; line-height: 1.5; color: var(--ink-bright, #fff); word-break: break-all; user-select: all; -webkit-user-select: all; cursor: text; }
+.dk-keybox__row { display: flex; flex-wrap: wrap; gap: 8px; }
+.dk-agentcard { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; box-shadow: inset 0 0 0 1px var(--hair); }
+.dk-agents { display: flex; flex-direction: column; gap: 6px; }
+.dk-agents__row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--hair); }
+.dk-agents__row.is-on { box-shadow: inset 0 0 0 1px rgba(167,139,250,0.55); }
+.dk-agents__name { font-size: 14px; color: var(--ink); }
+.dk-agents__purpose { font-size: 12.5px; line-height: 1.45; color: var(--ink-3rd); margin: 2px 0 4px; }
+.dk-agents__acts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }

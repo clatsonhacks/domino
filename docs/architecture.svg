@@ -28,7 +28,7 @@
 
   <rect class="box" x="880" y="30" width="260" height="70" rx="12"/>
   <text class="t" x="900" y="60">Claude · ChatGPT</text>
-  <text class="s" x="900" y="82">MCP client · 17 tools</text>
+  <text class="s" x="900" y="82">MCP client · 18 tools</text>
 
   <!-- vercel -->
   <rect x="40" y="160" width="300" height="150" rx="16" fill="#f1f1f1" stroke="#d6d6d6"/>

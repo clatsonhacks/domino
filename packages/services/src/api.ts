@@ -249,7 +249,8 @@ export function createApi(deps: ApiDeps) {
    * account; without one only read tools work.
    *   POST /api/agent/tool    {name, input}         one tool call
    *   POST /api/agent/chat    {messages:[...]}      the agent window (LLM + tools)
-   *   POST /api/agent/account {label?}              new agent account (capped per day); returns the key once
+   *   POST /api/agent/account {label?, name?, purpose?}  new agent account (capped per day); returns the key once.
+   *        Without a purpose, the agent writes one from the first chat (like a chat title).
    */
   async function agentPost(req: IncomingMessage, url: URL, body: Record<string, unknown>, send: (s: number, b: unknown) => void) {
     const agent = deps.agent;
@@ -263,22 +264,49 @@ export function createApi(deps: ApiDeps) {
     }
     if (url.pathname === "/api/agent/tool") {
       const { callTool } = await import("./agent/tools.js");
-      const r = await callTool(agent.context(user), String(body.name ?? ""), body.input ?? {});
+      // The dashboard calls tools on the user's behalf, so a name or purpose set here is the user's own.
+      const r = await callTool({ ...agent.context(user), profileBy: "user" }, String(body.name ?? ""), body.input ?? {});
       return send(r.ok ? 200 : 400, r);
     }
     if (url.pathname === "/api/agent/chat") {
-      const { agentChat } = await import("./agent/chat.js");
+      const { agentChat, profileFromChat } = await import("./agent/chat.js");
       const messages = Array.isArray(body.messages) ? (body.messages as { role: string; content: string }[]) : [];
       const clean = messages.filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string") as { role: "user" | "assistant"; content: string }[];
       if (clean.length === 0) return send(400, { error: "send at least one message" });
-      return send(200, await agentChat(agent.context(user), clean, { mode: body.mode === "create" ? "create" : undefined }));
+      const reply = await agentChat(agent.context(user), clean, { mode: body.mode === "create" ? "create" : undefined });
+      // An agent with no purpose yet gets one from this conversation, like a chat title (in the background).
+      if (user && !user.purpose) {
+        const id = user.userId;
+        void profileFromChat(clean)
+          .then(async (p) => {
+            const fresh = p && (await agent.accounts.get(id));
+            if (!p || !fresh || fresh.purpose) return;
+            fresh.name = fresh.name ?? p.name;
+            fresh.purpose = p.purpose;
+            fresh.profileBy = fresh.profileBy ?? "agent";
+            await agent.accounts.save(fresh);
+          })
+          .catch(() => {});
+      }
+      return send(200, reply);
     }
     if (url.pathname === "/api/agent/account") {
       const max = deps.maxAccountsPerDay ?? 25;
       if ((await agent.accounts.createdOn()) >= max) return send(429, { error: `the demo hands out ${max} agent accounts a day; try again tomorrow` });
       const label = typeof body.label === "string" ? body.label.slice(0, 40) : undefined;
       const { account, apiKey, funding } = await agent.createAccount(label);
-      return send(200, { userId: account.userId, address: account.address, network: account.network, funding, apiKey, limits: account.limits });
+      const text = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : undefined);
+      const name = text(body.name, 40);
+      const purpose = text(body.purpose, 200);
+      if (name || purpose) {
+        const fresh = (await agent.accounts.get(account.userId)) ?? account;
+        fresh.name = name ?? (purpose && purpose.split(/\s+/).slice(0, 5).join(" "));
+        fresh.purpose = purpose;
+        fresh.profileBy = "user";
+        await agent.accounts.save(fresh);
+        Object.assign(account, fresh);
+      }
+      return send(200, { userId: account.userId, address: account.address, network: account.network, funding, apiKey, limits: account.limits, name: account.name ?? null, purpose: account.purpose ?? null, createdAt: account.createdAt });
     }
     return send(404, { error: "not found" });
   }

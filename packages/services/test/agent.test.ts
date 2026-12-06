@@ -146,3 +146,27 @@ describe("agent tools", () => {
     expect(schemas.find((s) => s.name === "buy")!.inputSchema).toMatchObject({ type: "object", required: expect.arrayContaining(["market", "event", "shares"]) });
   });
 });
+
+describe("agent name and purpose", () => {
+  it("describe_agent names the account; get_account shows it", async () => {
+    const { accounts, account, ctx } = await setup();
+    const r = await callTool(ctx(), "describe_agent", { name: "Gold hedge", purpose: "Sell gold-up shares if USD/JPY stops falling." });
+    expect(r.ok).toBe(true);
+    const saved = await accounts.get(account.userId);
+    expect(saved?.name).toBe("Gold hedge");
+    expect(saved?.profileBy).toBe("agent");
+    const a = await callTool(ctx(), "get_account", {});
+    expect(a.ok && (a.result as { purpose: string }).purpose).toBe("Sell gold-up shares if USD/JPY stops falling.");
+    expect((await callTool(ctx(), "describe_agent", {})).ok).toBe(false);
+    expect((await callTool(ctx(false), "describe_agent", { name: "x" })).ok).toBe(false);
+  });
+
+  it("profileFromChat titles an agent from what the user said, and skips small talk", async () => {
+    const { profileFromChat } = await import("../src/agent/chat.js");
+    const reply = (content: string) => (async () => new Response(JSON.stringify({ choices: [{ message: { content } }] }))) as unknown as typeof fetch;
+    const p = await profileFromChat([{ role: "user", content: "buy BTC up if ETH falls first" }], { apiKey: "k", fetch: reply('{"name":"BTC after ETH","purpose":"Buy BTC up once ETH down settles yes."}') });
+    expect(p).toEqual({ name: "BTC after ETH", purpose: "Buy BTC up once ETH down settles yes." });
+    expect(await profileFromChat([{ role: "user", content: "hello there friend" }], { apiKey: "k", fetch: reply('{"name":"","purpose":""}') })).toBeUndefined();
+    expect(await profileFromChat([{ role: "user", content: "hi" }], { apiKey: "k", fetch: reply("{}") })).toBeUndefined();
+  });
+});

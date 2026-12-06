@@ -123,7 +123,7 @@ The first Base market resolved fully by itself: BTC up at 13:31 and ETH up at 14
 
 `packages/services/src/agent/` (`accounts.ts`, `tools.ts`, `runtime.ts`).
 
-**17 tools** (14 at first; the wallet tools came with MetaMask trading, then set_scenario), one definition each (name, description written for an LLM, input schema, read or write). The agent window and MCP will call exactly these.
+**18 tools** (14 at first; the wallet tools came with MetaMask trading, then set_scenario and describe_agent), one definition each (name, description written for an LLM, input schema, read or write). The agent window and MCP will call exactly these.
 
 | Kind | Tools |
 |---|---|

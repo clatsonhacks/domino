@@ -51,9 +51,53 @@ export const useMarkets = () =>
 export const useMarket = (address: string) =>
   useQuery<MarketDetail, ApiError>({ queryKey: ["market", address], queryFn: ({ signal }) => apiGet(`/api/markets/${address}`, signal), refetchInterval: 10_000 });
 
-/** The user's Domino API key, kept in this browser only. */
-export const useAgentKey = create<{ key: string | null; setKey(k: string | null): void }>()(
-  persist((set) => ({ key: null, setKey: (key) => set({ key }) }), { name: "domino-agent-key" }),
+/** One agent account this browser knows: its key (kept here only), and how to recognise it. */
+export interface SavedAgent {
+  key: string;
+  address?: string;
+  name?: string | null;
+  purpose?: string | null;
+  createdAt?: string;
+}
+
+/**
+ * The user's Domino API keys, kept in this browser only: the active one (`key`) and every agent
+ * created or connected here, so an older agent stays one click away after making a new one.
+ */
+export const useAgentKey = create<{
+  key: string | null;
+  agents: SavedAgent[];
+  setKey(k: string | null, info?: Omit<SavedAgent, "key">): void;
+  remember(key: string, info: Omit<SavedAgent, "key">): void;
+  forget(key: string): void;
+}>()(
+  persist(
+    (set, get) => ({
+      key: null,
+      agents: [],
+      setKey: (key, info) => {
+        if (key) get().remember(key, info ?? {});
+        set({ key });
+      },
+      remember: (key, info) =>
+        set((s) => {
+          const old = s.agents.find((a) => a.key === key);
+          const next = { ...old, ...Object.fromEntries(Object.entries(info).filter(([, v]) => v !== undefined)), key };
+          if (old && JSON.stringify(old) === JSON.stringify(next)) return s;
+          return { agents: old ? s.agents.map((a) => (a.key === key ? next : a)) : [...s.agents, next] };
+        }),
+      forget: (key) => set((s) => ({ agents: s.agents.filter((a) => a.key !== key), key: s.key === key ? null : s.key })),
+    }),
+    {
+      name: "domino-agent-key",
+      version: 1,
+      // v0 stored only the active key: carry it into the list.
+      migrate: (p) => {
+        const s = (p ?? {}) as { key?: string | null; agents?: SavedAgent[] };
+        return { key: s.key ?? null, agents: s.agents ?? (s.key ? [{ key: s.key }] : []) } as never;
+      },
+    },
+  ),
 );
 
 export async function apiPost<T>(path: string, body: unknown, key?: string | null): Promise<T> {
@@ -90,6 +134,10 @@ export const pct = (p: number) => `${p.toFixed(p >= 10 ? 0 : 1)}%`;
 export const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 export interface AccountInfo {
+  name: string | null;
+  purpose: string | null;
+  profileBy: "user" | "agent" | null;
+  createdAt: string;
   address: string;
   network: string;
   /** USDC balance (2 decimals). */

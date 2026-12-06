@@ -43,6 +43,8 @@ export interface ToolContext {
   /** Log an action to a chain's HCS topic (operator-paid). */
   postAction?(chainId: string, msg: ActionMessage): Promise<void>;
   now?: () => Date;
+  /** Who is calling describe_agent: the user from the dashboard, or an agent (default). */
+  profileBy?: "user" | "agent";
 }
 
 export interface Tool {
@@ -227,6 +229,22 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "describe_agent",
+    description:
+      "Give this agent account a short name (like a chat title, 2 to 5 words) and a one-sentence purpose, so the user can tell their agents apart and monitor them. Call it once, early, when get_account shows no purpose: summarise what the user wants this agent to do. Only rename an agent the user named themselves if they ask.",
+    input: z.object({ name: z.string().min(1).max(40).optional(), purpose: z.string().min(1).max(200).optional() }),
+    write: false,
+    async run(ctx, i: { name?: string; purpose?: string }) {
+      const user = needUser(ctx);
+      if (!i.name && !i.purpose) throw new ToolError("give a name, a purpose, or both");
+      if (i.name) user.name = i.name.trim();
+      if (i.purpose) user.purpose = i.purpose.trim();
+      user.profileBy = ctx.profileBy ?? "agent";
+      await ctx.accounts.save(user);
+      return { name: user.name ?? null, purpose: user.purpose ?? null };
+    },
+  },
+  {
     name: "launch_market",
     description:
       "Register a drafted chain on Hedera and open a prediction market on it. The agents forecast the chain, then the market opens at their forecast. Pass the `spec` returned by draft_chain.",
@@ -257,6 +275,10 @@ export const TOOLS: Tool[] = [
       const r = ctx.reader("hedera-testnet");
       const positions = await positionsOf(ctx, user.address as Address);
       return {
+        name: user.name ?? null,
+        purpose: user.purpose ?? null,
+        profileBy: user.profileBy ?? null,
+        createdAt: user.createdAt,
         address: user.address,
         network: user.network,
         usdc: fmt(await r.balance(user.address)),
