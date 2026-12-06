@@ -148,6 +148,8 @@ export function createApi(deps: ApiDeps) {
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     if (req.method === "OPTIONS") return void res.writeHead(204).end();
     const url = new URL(req.url ?? "/", "http://localhost");
+    // One public port on hosts like Railway: /mcp is passed through to the MCP server in the same container.
+    if (url.pathname === "/mcp" && process.env.MCP_PROXY_PORT) return proxyMcp(req, res, Number(process.env.MCP_PROXY_PORT));
     if (req.method === "POST") return post(req, res, url);
     if (req.method !== "GET") return void res.writeHead(405).end();
 
@@ -168,6 +170,19 @@ export function createApi(deps: ApiDeps) {
       return;
     }
     res.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "not found" }));
+  }
+
+  async function proxyMcp(req: IncomingMessage, res: ServerResponse, port: number) {
+    const { request } = await import("node:http");
+    const up = request({ host: "127.0.0.1", port, path: req.url, method: req.method, headers: req.headers }, (r) => {
+      res.writeHead(r.statusCode ?? 502, r.headers);
+      r.pipe(res);
+    });
+    up.on("error", (e) => {
+      if (!res.headersSent) res.writeHead(502, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: `MCP server unavailable: ${e.message}` }));
+    });
+    req.pipe(up);
   }
 
   /**

@@ -12,13 +12,14 @@ if [ -n "${DOMINO_SECRET_FILES:-}" ]; then
 fi
 CLI="node packages/services/dist/cli.js"
 API_PORT=${PORT:-8787}
+export MCP_PROXY_PORT=${MCP_PORT:-8790}
 if [ ! -f "$DATA/chains.json" ]; then
   # Fresh volume: serve only the API until the state is uploaded (POST /api/admin/seed), then restart.
   echo "no state on $DATA yet: API only, waiting for POST /api/admin/seed"
   exec $CLI api "$API_PORT"
 fi
 $CLI api "$API_PORT" &
-$CLI mcp:http "${MCP_PORT:-8790}" 0.0.0.0 &
+$CLI mcp:http "${MCP_PORT:-8790}" 127.0.0.1 &
 $CLI daemon "${DAEMON_INTERVAL:-30}" &
 # if any of the three stops, stop the container so the host restarts all of them
 wait -n
