@@ -7,6 +7,9 @@ import { apiPost, callAgentTool, shortAddr, useAccount, useAgentKey, type SavedA
 const MCP_URL = (process.env.NEXT_PUBLIC_DOMINO_MCP ?? "http://127.0.0.1:8790/mcp").replace(/\/$/, "");
 export const claudeCommand = (key: string) => `claude mcp add --transport http domino ${MCP_URL} --header "Authorization: Bearer ${key}"`;
 
+/** Until the first chat names it, an agent is "Agent 1", "Agent 2"… in the order this browser got them. */
+const defaultName = (i: number) => `Agent ${i >= 0 ? i + 1 : 1}`;
+
 /** A button that copies `text` and says so for a moment. */
 export function CopyBtn({ text, label = "Copy", strong }: { text: string; label?: string; strong?: boolean }) {
   const [done, setDone] = useState(false);
@@ -62,7 +65,7 @@ function AgentList({ active }: { active: string | null }) {
         <div key={a.key} className={`dk-agents__row${a.key === active ? " is-on" : ""}`}>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div className="dk-agents__name">
-              {a.name || "Unnamed agent"}
+              {a.name || defaultName(agents.indexOf(a))}
               {a.key === active && <span className="dk-mono dk-faint"> · in use</span>}
             </div>
             <div className="dk-agents__purpose">{a.purpose || "No purpose yet: the agent writes one from your first chat."}</div>
@@ -167,7 +170,7 @@ export function Account({ compact }: { compact?: boolean }) {
               <i aria-hidden />
               agent in use
             </span>
-            <span className="dk-agents__name" style={{ fontSize: 15 }}>{data?.name || saved?.name || "Unnamed agent"}</span>
+            <span className="dk-agents__name" style={{ fontSize: 15 }}>{data?.name || saved?.name || defaultName(agents.findIndex((a) => a.key === key))}</span>
           </div>
           {editing ? (
             <>
