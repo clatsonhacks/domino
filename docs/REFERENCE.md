@@ -125,7 +125,7 @@ $M create <chainId> --b 10                # market for a registered chain, openi
 
 ## Use Domino from Claude, ChatGPT or any MCP client
 
-The Domino agent's 16 tools (list, explain and draft markets; launch; quote, buy, sell, redeem; stop-loss and take-profit rules; unsigned transactions for your own wallet) are served over MCP. Write tools act from your **agent account**, a Hedera account with limits you set (per trade, per day, allowed markets, kill switch); every action is logged on HCS.
+The Domino agent's 17 tools (list, explain and draft markets; launch; quote, buy, sell, redeem; stop-loss and take-profit rules; scenario rules; unsigned transactions for your own wallet) are served over MCP. Write tools act from your **agent account**, a Hedera account with limits you set (per trade, per day, allowed markets, kill switch); every action is logged on HCS.
 
 ```bash
 D="node --env-file=.env packages/services/dist/cli.js"

@@ -75,7 +75,7 @@ export default function SystemPage() {
             ["Markets on Hedera", markets.data ? String(hedera.length) : "—"],
             ["AI agents", "6"],
             ["Oracles", "Pyth + news"],
-            ["Tests passing", "312"],
+            ["Tests passing", "321"],
           ]}
         />
 

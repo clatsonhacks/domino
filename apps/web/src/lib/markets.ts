@@ -96,7 +96,7 @@ export interface AccountInfo {
   usdc: string;
   limits: { perTrade: string; daily: string; killed: boolean; allowedMarkets: string[] | "all" };
   today: { spent: string; launches: number };
-  rules: { id: string; kind: string; price: number; market: string }[];
+  rules: { id: string; kind: string; price: number; market: string; will?: string; status?: string[]; action?: string }[];
   recentRuleResults?: { rule: string; kind: string; firedAt: string; result: string }[];
   positions: { market: string; title: string; status: string; holdings: { path: string; shares: string; value: string }[] }[];
 }

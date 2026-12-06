@@ -1,7 +1,7 @@
 {
-  "id": "trump-tariff-dec9-hbar",
+  "id": "trump-tariff-dec9-usdc",
   "title": "Trump signs a tariff order before Dec 9 → dollar → gold → BTC",
-  "commitDeadline": "2026-12-05T20:30:00Z",
+  "commitDeadline": "2026-12-06T09:00:00Z",
   "nodes": [
     {
       "id": "tariff_order",
@@ -10,7 +10,7 @@
       "linkType": "root:news->tariff",
       "source": {
         "kind": "judgment",
-        "question": "Does President Trump sign a new tariff proclamation or executive order between Dec 5 20:30 UTC and Dec 9 18:00 UTC, 2026?",
+        "question": "Does President Trump sign a new tariff proclamation or executive order between Dec 6 09:00 UTC and Dec 9 18:00 UTC, 2026?",
         "resolversRequired": 2,
         "news": {
           "yesIf": "The President signs a proclamation or executive order that imposes, raises, extends or modifies tariffs or import duties.",
@@ -34,7 +34,7 @@
         }
       },
       "window": {
-        "start": "2026-12-05T20:30:00Z",
+        "start": "2026-12-06T09:00:00Z",
         "end": "2026-12-09T18:00:00Z"
       }
     },

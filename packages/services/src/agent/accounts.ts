@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { generatePrivateKey, privateKeyToAddress } from "viem/accounts";
 import type { Address, Hex } from "viem";
+import type { Condition } from "./scenario.js";
 
 /**
  * Agent accounts: one Hedera EVM account per user that the Domino agent trades from on the user's
@@ -29,12 +30,26 @@ export interface Rule {
   /** Event bitmap (states) as a decimal string, plus the readable form. */
   mask: string;
   event: Record<string, boolean>;
-  kind: "stop_loss" | "take_profit";
-  /** Trigger probability 0..1. */
+  /**
+   * stop_loss / take_profit: sell `event` when its probability crosses `price`.
+   * scenario: when every condition in `when` holds, `action` on `event` (the target).
+   */
+  kind: "stop_loss" | "take_profit" | "scenario";
+  /** Trigger probability 0..1 (stop_loss / take_profit; 0 for scenario). */
   price: number;
-  /** Shares to sell when it fires (base units). */
+  /** Shares to sell (or buy) when it fires (base units). */
   shares: string;
   createdAt: string;
+  /** scenario: what must have happened (settled events, odds, news), all of them. */
+  when?: Condition[];
+  /** scenario: what the agent does then. "alert" only records and logs it. */
+  action?: "buy" | "sell" | "alert";
+  /** scenario buy: never pay more than this probability (0..1) per share. */
+  maxPrice?: number;
+  /** The rule in words, as set ("when X settles YES, buy 3 shares of Y"). */
+  will?: string;
+  /** scenario: the last check, one line per condition (shown to the user). */
+  status?: string[];
   firedAt?: string;
   result?: string;
 }

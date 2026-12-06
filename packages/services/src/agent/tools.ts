@@ -5,6 +5,7 @@ import { erc20Abi, eventMask, marketAbi, toUnits, type MarketView, type MarketsN
 import { encodeFunctionData, type Address, type Hex } from "viem";
 import { checkLaunch, checkTrade, fmt, recordSpend, type AccountStore, type AgentAccount, type Rule } from "./accounts.js";
 import type { MarketListing, MarketOps } from "../marketops.js";
+import type { Condition } from "./scenario.js";
 import type { DataStore } from "../store.js";
 
 /**
@@ -368,8 +369,93 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "set_scenario",
+    description:
+      "Have the agent act when a chain of things has happened (checked every 30 seconds). `when` lists conditions that must ALL hold: " +
+      "{type:'resolved', event, happened} (an earlier event settled that way, from Pyth or the news oracle); " +
+      "{type:'odds', event:{id:bool}, above?, below?} (an event's probability crossed a level, 0..1); " +
+      "{type:'news', words:[...]} (the news oracle captured a NEW article, after now, mentioning any of the words: breaking or adverse news). " +
+      "`then` is what to do: buy shares of the target event (optionally only up to maxPrice), sell the shares you hold of it, or just alert. " +
+      "Examples: buy 'BTC up' if 'USD/JPY down' and 'gold up' both settle yes; sell 'gold up' if 'USD/JPY down' falls below 30%; sell if news mentions 'tariff delay'. " +
+      "A scenario that can no longer happen (an event settled the other way) is retired. Buys count against the account's limits.",
+    input: z.object({
+      market: address,
+      when: z
+        .array(
+          z.discriminatedUnion("type", [
+            z.object({ type: z.literal("resolved"), event: z.string(), happened: z.boolean().default(true) }),
+            z.object({ type: z.literal("odds"), event: eventInput, above: z.number().min(0).max(1).optional(), below: z.number().min(0).max(1).optional() }),
+            z.object({ type: z.literal("news"), words: z.array(z.string().min(3)).min(1).max(10) }),
+          ]),
+        )
+        .min(1)
+        .max(6),
+      then: z.object({
+        action: z.enum(["buy", "sell", "alert"]),
+        event: eventInput,
+        shares: z.number().positive().max(1000).default(1),
+        maxPrice: z.number().min(0.01).max(0.99).optional().describe("buy only: the most to pay per share, as a probability (0.4 = 40%)"),
+      }),
+    }),
+    write: true,
+    async run(
+      ctx,
+      i: {
+        market: string;
+        when: ({ type: "resolved"; event: string; happened: boolean } | { type: "odds"; event: Record<string, boolean>; above?: number; below?: number } | { type: "news"; words: string[] })[];
+        then: { action: "buy" | "sell" | "alert"; event: Record<string, boolean>; shares: number; maxPrice?: number };
+      },
+    ) {
+      const user = needUser(ctx);
+      const m = await findMarket(ctx, i.market);
+      if (m.view.status !== "Open") throw new ToolError(`market is ${m.view.status.toLowerCase()}; scenarios need an open market`);
+      const nodes = m.chain!.nodes;
+      const when: Condition[] = i.when.map((c) => {
+        if (c.type === "resolved") {
+          if (!nodes.some((n) => n.id === c.event)) throw new ToolError(`unknown event "${c.event}"; its events are ${nodes.map((n) => n.id).join(", ")}`);
+          return { type: "resolved", node: c.event, happened: c.happened };
+        }
+        if (c.type === "odds") {
+          if (c.above === undefined && c.below === undefined) throw new ToolError("an odds condition needs `above` or `below`");
+          return { type: "odds", event: c.event, mask: maskOf(m, c.event).toString(), above: c.above, below: c.below };
+        }
+        return { type: "news", words: c.words };
+      });
+      const rule: Rule = {
+        id: `s${Date.now().toString(36)}`,
+        market: m.address,
+        mask: maskOf(m, i.then.event).toString(),
+        event: i.then.event,
+        kind: "scenario",
+        price: 0,
+        shares: units(i.then.shares).toString(),
+        createdAt: (ctx.now?.() ?? new Date()).toISOString(),
+        when,
+        action: i.then.action,
+        maxPrice: i.then.action === "buy" ? i.then.maxPrice : undefined,
+      };
+      user.rules.push(rule);
+      await ctx.accounts.save(user);
+      const cond = when
+        .map((c) =>
+          c.type === "resolved"
+            ? `${nodes.find((n) => n.id === c.node)!.label} settles ${c.happened ? "YES" : "NO"}`
+            : c.type === "odds"
+              ? `[${describeEvent(m, c.event)}] ${c.above !== undefined ? `≥ ${c.above * 100}%` : ""}${c.above !== undefined && c.below !== undefined ? " and " : ""}${c.below !== undefined ? `≤ ${c.below * 100}%` : ""}`
+              : `news mentions ${c.words.map((w) => `"${w}"`).join(" or ")}`,
+        )
+        .join(" AND ");
+      const act = i.then.action === "alert" ? "alert you" : `${i.then.action} ${i.then.shares} shares of [${describeEvent(m, i.then.event)}]${rule.maxPrice ? ` at up to ${rule.maxPrice * 100}%` : ""}`;
+      const will = `when ${cond}, ${act}`;
+      rule.will = will;
+      await ctx.accounts.save(user);
+      await log(ctx, m, user, "set_scenario", `scenario set: ${will}`);
+      return { rule: rule.id, will };
+    },
+  },
+  {
     name: "cancel_rule",
-    description: "Remove one of your automatic rules.",
+    description: "Remove one of your automatic rules (stop-loss, take-profit or scenario).",
     input: z.object({ rule: z.string() }),
     write: true,
     async run(ctx, i: { rule: string }) {

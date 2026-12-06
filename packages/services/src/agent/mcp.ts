@@ -17,7 +17,9 @@ export const MCP_INSTRUCTIONS = `Domino is a prediction market on Hedera where e
 (for example: BTC down in one hour, then ETH down the hour after). One market maker prices every path through the
 chain, so when an earlier event resolves, the later events reprice at once.
 
-- An "event" in buy / sell / quote / set_rule is an object of event ids to outcomes: {"eth_down": true}.
+- Each event depends on the one just before it in the chain (event 2 on event 1, event 3 on event 2, ...); describe
+  links in that order and never skip one.
+- An "event" in buy / sell / quote / set_rule / set_scenario is an object of event ids to outcomes: {"eth_down": true}.
   Events you leave out can go either way. Get the ids from list_markets or get_market.
 - Markets pay in USDC (Circle's USDC on Hedera testnet). A share pays 1 USDC if the event happens. Gas is paid in HBAR.
 - Probabilities are percentages. Quote before buying; explain_market shows what the AI forecasting agents expect.
@@ -25,7 +27,12 @@ chain, so when an earlier event resolves, the later events reprice at once.
   allowed markets, kill switch); tell the user the reason when that happens. Confirm with the user before buying,
   selling or launching a market.
 - draft_chain proposes the chain behind an event from price history and says which links are statistically supported;
-  pass its spec to launch_market to open a market (the agents forecast first, then it opens).`;
+  pass its spec to launch_market to open a market (the agents forecast first, then it opens).
+- set_scenario makes the agent act on the chain for the user, checked every 30 seconds: when earlier events settle
+  (Pyth or the news oracle), when an event's odds cross a level, or when the news oracle captures breaking news with
+  given words (sources are polled every 10 minutes), it buys or sells a later event, or just alerts. Use it for
+  "if X and then Y happen, buy Z", "sell my Z if X drops below 30%", "sell if there is news about a tariff delay".
+  set_rule is the simple form: stop-loss / take-profit on one event's own price.`;
 
 const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x), 2);
 

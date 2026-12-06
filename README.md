@@ -33,7 +33,11 @@ Trump signs a tariff order ──► USD/JPY down ≥ 0.3% ──► Gold up ≥
 - **Trade three ways:**
   1. **Your own MetaMask wallet.** Domino prepares the transaction and you sign it. Domino never holds your keys.
   2. **The Domino agent** in the app. Ask in plain words ("buy 3 shares of gold up", "sell if it drops below 20%"). It trades from a separate agent account with hard limits (10 USDC a trade, 50 a day, a kill switch), and logs every action on Hedera.
-  3. **Claude or ChatGPT**, through Domino's MCP server: the same 16 tools and the same limits.
+  3. **Claude or ChatGPT**, through Domino's MCP server: the same 17 tools and the same limits.
+- **The agent acts on the chain for you (scenario rules).** You tell it a scenario once; it checks every 30 seconds and acts from your agent account, within your limits, logging each step on Hedera. This uses all three parts of Domino together: the chain, the AI forecasters' prices, and the oracle.
+  - *"If USD/JPY falls and gold rises (both settled by Pyth), buy 2 shares of BTC up, at up to 40%."* It waits for each event to settle, then buys. If an event settles the other way, the scenario can no longer happen and is retired with nothing traded.
+  - *"Sell my gold-up shares if USD/JPY-down drops below 30%."* When an earlier event looks less likely, the later ones lose their reason, so it sells them.
+  - *"Sell if there is news about a tariff delay."* The news oracle polls its 12 sources every 10 minutes; a new article that names the words is breaking or adverse news, and the agent sells (or just alerts you), quoting the headline.
 
 ## 3. Architecture
 
@@ -52,7 +56,7 @@ Trump signs a tariff order ──► USD/JPY down ≥ 0.3% ──► Gold up ≥
                                     │  grader · market relay · news oracle    │
                                     │  API :8787 · MCP server :8790           │
                                     └──────┬──────────────────────┬──────────┘
-                                           │ JSON API             │ MCP (16 tools)
+                                           │ JSON API             │ MCP (17 tools)
                                     ┌──────▼───────┐       ┌──────▼──────────┐
                                     │ Web app :3000│       │ Claude / ChatGPT│
                                     │ (Next.js)    │       └─────────────────┘
@@ -91,7 +95,7 @@ You need **Chrome with MetaMask**. Ask the team for the app URL, or run it yours
 5. **Buy.** In the ticket choose an event, **Yes** or **No**, and a number of shares, then **Buy**. MetaMask asks twice: **approve** (lets the market take up to the quoted USDC) and **buy**. *What a share is:* it pays **1 USDC if you are right**, 0 if not. At 10% a share costs about $0.10.
 6. **See your position.** **Portfolio** → *your wallet*. One bet shows as several rows: one per path that includes your event.
 7. **Sell (optional).** Selling hands shares back before the result, at today's price: profit if the chance went up since you bought, a smaller loss if it went down.
-8. **Ask the agent.** Click **Agent**. Ask "what do the forecasters expect?" (reading needs nothing). To let it trade, click **Create a free test account**: it gets its own address with HBAR for gas, some testnet USDC, and hard limits. Save the `dmn_…` key it shows once. Then try "buy 3 shares of gold up", "buy 500 shares" (refused by the limit), or "sell if gold drops below 10%".
+8. **Ask the agent.** Click **Agent**. Ask "what do the forecasters expect?" (reading needs nothing). To let it trade, click **Create a free test account**: it gets its own address with HBAR for gas, some testnet USDC, and hard limits. Save the `dmn_…` key it shows once. Then try "buy 3 shares of gold up", "buy 500 shares" (refused by the limit), or "sell if gold drops below 10%". For a scenario: "if USD/JPY down settles yes, buy 2 shares of gold up at up to 40%". **Portfolio** shows each scenario with a live line per condition (○ waiting, ● met).
 9. **Use it from Claude.** Portfolio → *use domino in claude or chatgpt* → copy the Claude Code command and run it in a terminal.
 10. **Check the oracle.** **Oracle** shows the news sources, each settlement's quotes, and a replay that recomputes the result without an AI.
 11. **Collect.** After the last event settles, Portfolio → **Collect** pays 1 USDC per winning share.
@@ -138,7 +142,7 @@ The AI agents forecast it, and the daemon opens the market about an hour before 
 
 **No keys at all?** `node packages/services/dist/cli.js sim 8787` runs the whole forecast pipeline on a simulated network for the dashboard.
 
-**Tests:** `pnpm test` (TypeScript) and `pnpm test:contracts` (Foundry). 312 pass.
+**Tests:** `pnpm test` (TypeScript) and `pnpm test:contracts` (Foundry). 321 pass.
 
 ## 6. Live on Hedera testnet
 

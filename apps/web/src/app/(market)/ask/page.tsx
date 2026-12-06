@@ -38,7 +38,7 @@ export default function AskPage() {
         />
         <Facts
           items={[
-            ["Tools", "16"],
+            ["Tools", "17"],
             ["Acts from", "your account"],
             ["Limits", "10 / 50 USDC"],
             ["Every action", "on Hedera"],

@@ -87,7 +87,8 @@ export default function PortfolioPage() {
                   You do not need this to trade: your wallet is enough. An agent
                   account is a separate Hedera address the Domino agent controls
                   inside your limits (10 USDC per trade, 50 per day), so it can
-                  follow rules like “sell if the first event drops below 20%”
+                  follow rules like “sell if the first event drops below 20%”,
+                  or scenarios like “if the dollar falls and gold rises, buy BTC up; sell on breaking news about a tariff delay”,
                   and trade from Claude or ChatGPT. It starts with a little
                   HBAR for gas and some testnet USDC from Domino; send it more USDC to trade bigger.
                 </p>
@@ -183,7 +184,7 @@ export default function PortfolioPage() {
                   <div className="dk-card__head">
                     <span className="dk-card__label">rules</span>
                     <span className="dk-card__meta">
-                      the agent acts on these every minute
+                      the agent checks these every 30 seconds
                     </span>
                   </div>
                   {data && data.rules.length === 0 && (
@@ -199,6 +200,17 @@ export default function PortfolioPage() {
                       >
                         “sell if the first event drops below 20%”
                       </button>
+                      , or a scenario:{" "}
+                      <button
+                        className="dk-link"
+                        onClick={() =>
+                          ask(
+                            "If the first event settles YES and the second event's odds go above 50%, buy 2 shares of the last event at up to 40%",
+                          )
+                        }
+                      >
+                        “if the first event happens and the second looks likely, buy the last one”
+                      </button>
                       .
                     </p>
                   )}
@@ -209,13 +221,19 @@ export default function PortfolioPage() {
                       style={{ alignItems: "center" }}
                     >
                       <span>
-                        <Pill tone={r.kind === "take_profit" ? "good" : "bad"}>
-                          {r.kind.replace("_", " ")}
+                        <Pill tone={r.kind === "take_profit" || r.action === "buy" ? "good" : r.kind === "scenario" && r.action === "alert" ? "quiet" : "bad"}>
+                          {r.kind === "scenario" ? `scenario · ${r.action}` : r.kind.replace("_", " ")}
                         </Pill>{" "}
                         <span style={{ marginLeft: 8 }}>
-                          at {Math.round(r.price * 100)}% ·{" "}
+                          {r.kind === "scenario" ? r.will : `at ${Math.round(r.price * 100)}%`} ·{" "}
                           {shortAddr(r.market)}
                         </span>
+                        {r.status?.map((w) => (
+                          <span key={w} className={w.startsWith("waiting") ? "dk-card__meta" : "dk-gain"} style={{ display: "block", fontSize: 11, marginTop: 4 }}>
+                            {w.startsWith("waiting") ? "○ " : "● "}
+                            {w.replace(/^waiting: /, "")}
+                          </span>
+                        ))}
                       </span>
                       <button
                         className="dk-btn is-ghost is-sm"

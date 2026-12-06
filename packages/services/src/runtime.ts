@@ -97,7 +97,7 @@ export async function createRuntime(opts: { model?: ForecastModel | null; relay?
   let agent: AgentRuntime | undefined;
   try {
     markets = await createMarketOps({ store, domino, pyth, log });
-    if (markets) agent = await createAgentRuntime({ ops: markets, store, domino, dataDir: config.env.DOMINO_DATA_DIR, log });
+    if (markets) agent = await createAgentRuntime({ ops: markets, store, domino, dataDir: config.env.DOMINO_DATA_DIR, news: news.store, log });
   } catch (e) {
     log(`markets disabled: ${(e as Error).message}`);
   }

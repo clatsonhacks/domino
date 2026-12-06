@@ -5,7 +5,8 @@ import { hederaTestnet } from "viem/chains";
 import type { Domino } from "../domino.js";
 import type { MarketOps } from "../marketops.js";
 import type { DataStore } from "../store.js";
-import { AccountStore, fmt, type AgentAccount } from "./accounts.js";
+import { AccountStore, checkTrade, fmt, recordSpend, type AgentAccount } from "./accounts.js";
+import { checkConditions, type NewsItem } from "./scenario.js";
 import type { ToolContext, TradingPort } from "./tools.js";
 
 const HEDERA_RPC = process.env.HEDERA_EVM_RPC_URL || "https://testnet.hashio.io/api";
@@ -19,11 +20,14 @@ export interface AgentRuntime {
   context(user?: AgentAccount): ToolContext;
   /** New agent account: key, API key, HBAR for gas and some USDC from the operator. */
   createAccount(label?: string): Promise<{ account: AgentAccount; apiKey: string; funding: string }>;
-  /** Fire stop-loss / take-profit rules whose trigger has been reached. */
+  /** Fire stop-loss / take-profit rules and scenario rules (settled events, odds, news) that are met. */
   runRules(): Promise<number>;
 }
 
-export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStore; domino: Domino; dataDir: string; log?: (m: string) => void }): Promise<AgentRuntime> {
+export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStore; domino: Domino; dataDir: string; news?: { captures(): Promise<NewsItem[]> };
+  /** Tests: the trading client to use instead of a live one. */
+  port?: (network: MarketsNetwork, key: Hex) => TradingPort;
+  log?: (m: string) => void }): Promise<AgentRuntime> {
   const log = deps.log ?? (() => {});
   const accounts = new AccountStore(deps.dataDir);
   const deployments = new Map((await loadDeployments()).map((d) => [d.key ?? "base-sepolia", d]));
@@ -82,56 +86,111 @@ export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStor
     async runRules() {
       let fired = 0;
       const listings = await deps.ops.list();
+      // news captured by the oracle, newest first, read at most once a tick and only if a rule needs it
+      let newsCache: NewsItem[] | undefined;
+      const news = async () => (newsCache ??= deps.news ? [...(await deps.news.captures().catch(() => []))].sort((a, b) => b.firstSeenAt.localeCompare(a.firstSeenAt)) : []);
       for (const user of await accounts.list()) {
         let changed = false;
         for (const rule of user.rules) {
           if (rule.firedAt) continue;
           const m = listings.find((x) => x.address.toLowerCase() === rule.market.toLowerCase());
           if (!m || !m.chain) continue;
-          if (m.view.status !== "Open") {
+          const retire = (result: string) => {
             rule.firedAt = new Date().toISOString();
-            rule.result = `market ${m.view.status.toLowerCase()}; rule retired`;
+            rule.result = result;
             changed = true;
+          };
+          if (m.view.status !== "Open") {
+            retire(`market ${m.view.status.toLowerCase()}; rule retired`);
             continue;
           }
+          const chain = m.chain;
+          const label = rule.kind === "scenario" ? `scenario ${rule.action}` : rule.kind.replace("_", "-");
+          const post = (summary: string, txHash?: Hex, amount?: bigint) =>
+            deps.domino
+              .postAction(chain.chainId, { type: "action", user: user.userId, tool: rule.kind, chainId: chain.chainId, network: m.network, market: m.address, summary: summary.slice(0, 400), txHash, amountUnits: amount?.toString() })
+              .catch(() => {});
           try {
-            const t = client(m.network, user.privateKey);
+            const t: TradingPort = deps.port ? deps.port(m.network, user.privateKey) : (client(m.network, user.privateKey) as unknown as TradingPort);
+            const market = m.address as Address;
             const mask = BigInt(rule.mask);
-            const price = Number(await t.eventPrice(m.address as Address, mask)) / 1e18;
-            const hit = rule.kind === "stop_loss" ? price <= rule.price : price >= rule.price;
-            if (!hit) continue;
-            // sellable = the smallest holding across the event's still-possible paths
-            const held = await t.positions(m.address as Address, user.address, m.chain.nodes.length);
+            const price = Number(await t.eventPrice(market, mask)) / 1e18;
+            let why: string[] = [];
+            if (rule.kind === "scenario") {
+              const odds = new Map<string, number>();
+              for (const c of rule.when ?? []) if (c.type === "odds") odds.set(c.mask, Number(await t.eventPrice(market, BigInt(c.mask))) / 1e18);
+              const needsNews = (rule.when ?? []).some((c) => c.type === "news");
+              const fresh = needsNews ? (await news()).filter((n) => n.firstSeenAt > rule.createdAt) : [];
+              const check = checkConditions(rule.when ?? [], { nodes: chain.nodes, resolvedMask: m.view.resolvedMask, outcomeMask: m.view.outcomeMask }, (k) => odds.get(k) ?? 0, fresh);
+              if (JSON.stringify(check.why) !== JSON.stringify(rule.status)) {
+                rule.status = check.why;
+                changed = true;
+              }
+              if (check.impossible) {
+                retire(`will not fire: ${check.why.find((w) => w.includes("cannot happen"))}`);
+                continue;
+              }
+              if (!check.met) continue;
+              why = check.why;
+              if (rule.action === "alert") {
+                retire(`scenario happened: ${why.join("; ")}${check.news ? ` (${check.news.url})` : ""}`);
+                fired++;
+                await post(`scenario alert: ${why.join("; ")}`);
+                log(`[agent ${user.userId}] scenario ${rule.id}: ${rule.result}`);
+                continue;
+              }
+            } else {
+              const hit = rule.kind === "stop_loss" ? price <= rule.price : price >= rule.price;
+              if (!hit) continue;
+            }
+            if (user.limits.killed) {
+              retire("triggered, but the kill switch is on: nothing traded");
+              continue;
+            }
+            const because = why.length ? ` because ${why.join("; ")}` : "";
+            if (rule.kind === "scenario" && rule.action === "buy") {
+              if (rule.maxPrice !== undefined && price > rule.maxPrice) {
+                const s = `all conditions met; waiting for the price to fall to ${(rule.maxPrice * 100).toFixed(1)}% (now ${(price * 100).toFixed(1)}%)`;
+                if (rule.status?.at(-1) !== s) {
+                  rule.status = [...why, s];
+                  changed = true;
+                }
+                continue;
+              }
+              const amount = BigInt(rule.shares);
+              const q = await t.quoteBuy(market, mask, amount);
+              const refused = checkTrade(user, market, q.total);
+              if (refused) {
+                retire(`all conditions met, but refused: ${refused}`);
+                await post(`scenario buy refused by the account's limits: ${refused}`);
+                continue;
+              }
+              const r = await t.buy(market, mask, amount, 300);
+              recordSpend(user, q.total);
+              retire(`bought ${fmt(amount)} shares at ${(price * 100).toFixed(1)}% for ${fmt(q.total)} USDC${because}`);
+              fired++;
+              await post(`scenario buy: ${rule.result}`, r.hash, q.total);
+              log(`[agent ${user.userId}] scenario ${rule.id}: ${rule.result}`);
+              continue;
+            }
+            // sell: the smallest holding across the event's still-possible paths
+            const held = await t.positions(market, user.address, chain.nodes.length);
             let min: bigint | undefined;
-            for (let s = 0; s < 2 ** m.chain.nodes.length; s++) {
+            for (let s = 0; s < 2 ** chain.nodes.length; s++) {
               if (!((mask >> BigInt(s)) & 1n) || !((m.view.alive >> BigInt(s)) & 1n)) continue;
               const h = held.find((p) => p.state === s)?.shares ?? 0n;
               min = min === undefined || h < min ? h : min;
             }
             const amount = [BigInt(rule.shares), min ?? 0n].reduce((a, b) => (a < b ? a : b));
-            rule.firedAt = new Date().toISOString();
-            changed = true;
             if (amount <= 0n) {
-              rule.result = "triggered, but no shares left to sell";
+              retire(`triggered${because}, but no shares left to sell`);
               continue;
             }
-            const r = await t.sell(m.address as Address, mask, amount, 300);
-            rule.result = `sold ${fmt(amount)} shares at ${(price * 100).toFixed(1)}% for ${fmt(r.quote.net)} USDC`;
+            const r = await t.sell(market, mask, amount, 300);
+            retire(`sold ${fmt(amount)} shares at ${(price * 100).toFixed(1)}% for ${fmt(r.quote.net)} USDC${because}`);
             fired++;
-            await deps.domino
-              .postAction(m.chain.chainId, {
-                type: "action",
-                user: user.userId,
-                tool: rule.kind,
-                chainId: m.chain.chainId,
-                network: m.network,
-                market: m.address,
-                summary: `${rule.kind.replace("_", "-")} fired: ${rule.result}`,
-                txHash: r.hash,
-                amountUnits: r.quote.net.toString(),
-              })
-              .catch(() => {});
-            log(`[agent ${user.userId}] ${rule.kind} ${rule.id}: ${rule.result}`);
+            await post(`${label} fired: ${rule.result}`, r.hash, r.quote.net);
+            log(`[agent ${user.userId}] ${label} ${rule.id}: ${rule.result}`);
           } catch (e) {
             log(`[agent ${user.userId}] rule ${rule.id}: ${(e as Error).message.split("\n")[0]}`);
           }
