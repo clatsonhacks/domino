@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
 import { ENTITLED_FEEDS, hourlyCryptoChain, parseChainSpec, PYTH_FEEDS } from "@domino/core";
+import { BASELINE_AGENT_ID, SPECIALISTS } from "@domino/agents";
 import { createApi } from "./api.js";
+import { IdentityStore, syncIdentities, type IdentitySyncDeps } from "./identity.js";
+import { publicLinks } from "./links.js";
 import { createRuntime } from "./runtime.js";
 import { setupHedera, setupWallets } from "./setup.js";
 import { runSim } from "./sim.js";
@@ -52,6 +55,9 @@ async function main() {
         console.log(`registry topic: ${t}\nadd DOMINO_REGISTRY_TOPIC=${t} to .env`);
         break;
       }
+      case "identity:sync":
+        console.log(await syncIdentities(identityDeps()));
+        break;
       case "agents:register":
         console.log(await domino.registerAgents());
         break;
@@ -163,6 +169,7 @@ API key (shown once, keep it secret): ${apiKey}`);
         const interval = Number(args[0] ?? 30) * 1000;
         console.log(`daemon running every ${interval / 1000}s`);
         let lastNewsPoll = 0;
+        let identityJob: Promise<void> | undefined;
         for (;;) {
           // the news oracle watches its sources continuously: a NO by absence needs an unbroken poll log
           if (Date.now() - lastNewsPoll >= 10 * 60_000) {
@@ -184,6 +191,15 @@ API key (shown once, keep it secret): ${apiKey}`);
             } catch (e) {
               console.error(`markets relay: ${(e as Error).message}`);
             }
+          }
+          // ERC-8004 identities and reputation, in the background (chain calls take seconds).
+          if (!identityJob) {
+            identityJob = syncIdentities(identityDeps())
+              .then((r) => {
+                if (r.registered || r.feedback) console.log(`${new Date().toISOString()} identity: ${r.registered} registered, ${r.feedback} reputation records`);
+              })
+              .catch((e) => console.error(`identity sync: ${(e as Error).message}`))
+              .finally(() => (identityJob = undefined));
           }
           if (rt.treasury) {
             try {
@@ -234,6 +250,34 @@ API key (shown once, keep it secret): ${apiKey}`);
     }
   } finally {
     if (cmd !== "api" && cmd !== "daemon" && cmd !== "mcp" && cmd !== "mcp:http") rt.writer.close();
+  }
+
+  /** What the ERC-8004 / HCS-14 sync needs: every agent with its key, and every grade posted on HCS. */
+  function identityDeps(): IdentitySyncDeps {
+    const forecasters: IdentitySyncDeps["forecasters"] = SPECIALISTS.flatMap((p) => {
+      const k = config.agents[p.id];
+      return k ? [{ key: p.id, name: `Domino ${p.name} forecaster`, description: `Forecasting agent on Domino (${p.id}). ${p.focus} Commits sealed forecasts on Hedera; graded against the statistical baseline when the chain settles.`, role: "forecaster" as const, hederaAccount: k.accountId, privateKey: k.privateKey }] : [];
+    });
+    forecasters.push({ key: BASELINE_AGENT_ID, name: "Domino baseline", description: "The statistical baseline on Domino: forecasts every chain from replayed price history, the yardstick every forecasting agent is graded against.", role: "baseline", hederaAccount: config.operator.accountId, privateKey: config.operator.privateKey });
+    return {
+      store: new IdentityStore(config.env.DOMINO_DATA_DIR),
+      links: publicLinks(),
+      forecasters,
+      traders: rt.agent ? async () => (await rt.agent!.accounts.list()).map((a) => ({ userId: a.userId, name: a.name, purpose: a.purpose, address: a.address, privateKey: a.privateKey })) : undefined,
+      grader: config.grader,
+      postedGrades: async () => {
+        const out: Awaited<ReturnType<IdentitySyncDeps["postedGrades"]>> = [];
+        for (const c of await store.chains()) {
+          const plan = await store.gradePlan(c.chainId);
+          for (const g of plan?.grades ?? []) {
+            if (g.seq === undefined || g.message.agentId === BASELINE_AGENT_ID) continue;
+            out.push({ chainId: c.chainId, topicId: c.topicId, agentId: g.message.agentId, seq: g.seq, message: g.message, skill: g.message.links.reduce((a, l) => a + l.skill, 0) });
+          }
+        }
+        return out;
+      },
+      log: (m) => console.log(`${new Date().toISOString()} ${m}`),
+    };
   }
 
   /** Keep the next two hourly chains registered so there is always one open for forecasts. */

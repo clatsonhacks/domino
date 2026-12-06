@@ -1,4 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { AGENT_REGISTRY, FEEDBACK_TAG, HEDERA_TESTNET_CHAIN_ID, IDENTITY_REGISTRY, IdentityStore, registrationFile, registrationUri, REPUTATION_REGISTRY, UAID_REGISTRY } from "./identity.js";
+import { publicLinks } from "./links.js";
 import type { Domino } from "./domino.js";
 import { agentSummaries, chainView, type ChainView } from "./readmodel.js";
 import type { DataStore } from "./store.js";
@@ -31,6 +33,7 @@ export interface ApiDeps {
  * through HCS from the operator CLI or daemon.
  */
 export function createApi(deps: ApiDeps) {
+  const identityStore = new IdentityStore(process.env.DOMINO_DATA_DIR ?? ".domino");
   const views = new Map<string, { at: number; view: ChainView }>();
 
   async function view(chainId: string): Promise<ChainView> {
@@ -108,6 +111,25 @@ export function createApi(deps: ApiDeps) {
       /^\/api\/trades$/,
       async () =>
         (await allViews()).flatMap((v) => v.trades.map((t) => ({ ...t, topicId: v.topicId, chainTitle: v.title }))),
+    ],
+    [
+      /^\/api\/identity$/,
+      async () => {
+        const st = await identityStore.read();
+        const agents = Object.values(st.agents).map((a) => {
+          const fb = Object.values(st.feedback).filter((f) => f.agentKey === a.key || f.agentKey === a.key.replace(/^user-/, ""));
+          return { ...a, registrationUri: registrationUri(publicLinks(), a.key), feedback: fb, feedbackCount: fb.length, skillSum: fb.reduce((x, f) => x + f.value, 0) };
+        });
+        return { identityRegistry: IDENTITY_REGISTRY, reputationRegistry: REPUTATION_REGISTRY, agentRegistry: AGENT_REGISTRY, chainId: HEDERA_TESTNET_CHAIN_ID, uaidRegistry: UAID_REGISTRY, feedbackTag: FEEDBACK_TAG, agents };
+      },
+    ],
+    [
+      /^\/api\/identity\/([a-z0-9_-]+)\/registration\.json$/,
+      async (m) => {
+        const a = (await identityStore.read()).agents[m[1]!];
+        if (!a) throw Object.assign(new Error("unknown agent"), { status: 404 });
+        return registrationFile(a, publicLinks());
+      },
     ],
     [/^\/api\/treasury$/, async () => (deps.treasury ? deps.treasury() : { configured: false })],
     [/^\/api\/markets$/, async () => (deps.markets ? deps.markets.list() : [])],
