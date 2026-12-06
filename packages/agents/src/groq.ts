@@ -19,7 +19,12 @@ const REQUEST_TIMEOUT_MS = Number(process.env.GROQ_TIMEOUT_MS ?? 120_000);
 /** A Retry-After longer than this (e.g. a daily token limit) fails the call; the agent abstains. */
 const MAX_RETRY_WAIT_MS = Number(process.env.GROQ_MAX_RETRY_WAIT_MS ?? 90_000);
 /** Calls in flight at once across every agent and chain (the account's tokens-per-minute is small). */
-const CONCURRENCY = Math.max(1, Number(process.env.GROQ_CONCURRENCY ?? 2));
+const CONCURRENCY = Math.max(1, Number(process.env.GROQ_CONCURRENCY ?? 1));
+/**
+ * Output budget per call. Groq counts it against the per-minute token limit before the call runs,
+ * so on a small plan (8,000 tokens a minute) a large budget alone makes every call wait minutes.
+ */
+const MAX_TOKENS = Number(process.env.GROQ_MAX_TOKENS ?? 3500);
 let active = 0;
 const waiting: (() => void)[] = [];
 async function groqQueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -74,7 +79,7 @@ export class GroqForecastModel implements ForecastModel {
     this.apiKey = key;
     this.model = opts.model ?? process.env.GROQ_MODEL ?? "openai/gpt-oss-120b";
     this.baseUrl = (opts.baseUrl ?? "https://api.groq.com/openai/v1").replace(/\/$/, "");
-    this.effort = opts.effort ?? "medium";
+    this.effort = opts.effort ?? (process.env.GROQ_EFFORT as Effort | undefined) ?? "low";
     this.fetchImpl = opts.fetch ?? globalThis.fetch;
     this.maxRetries = opts.maxRetries ?? 6;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -92,7 +97,7 @@ export class GroqForecastModel implements ForecastModel {
    * account's per-minute token limit is low, and many agents at once only collide), each attempt
    * has a timeout, and a long Retry-After (a daily limit) fails the call instead of stalling it.
    */
-  private async chat(messages: ChatMessage[], format: unknown, maxTokens = 8000): Promise<{ text: string; finish: string }> {
+  private async chat(messages: ChatMessage[], format: unknown, maxTokens = MAX_TOKENS): Promise<{ text: string; finish: string }> {
     return groqQueue(async () => {
       for (let attempt = 0; ; attempt++) {
         let res: Response;

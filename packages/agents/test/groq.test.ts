@@ -30,7 +30,8 @@ describe("GroqForecastModel", () => {
     expect(seen[0].model).toBe("openai/gpt-oss-120b");
     expect(seen[0].response_format.type).toBe("json_schema");
     expect(seen[0].response_format.json_schema.strict).toBe(true);
-    expect(seen[0].reasoning_effort).toBe("medium");
+    expect(seen[0].reasoning_effort).toBe("low");
+    expect(seen[0].max_completion_tokens).toBe(3500);
   });
 
   it("falls back to json_object when the schema format is rejected", async () => {
@@ -68,7 +69,7 @@ describe("GroqForecastModel", () => {
     await expect(m.draft(SPECIALISTS[0]!, spec, evidence, await m.research(), new Date())).rejects.toThrow(/rate limited/);
   });
 
-  it("runs at most two calls at once across agents", async () => {
+  it("runs one call at a time across agents", async () => {
     let inFlight = 0;
     let peak = 0;
     const fetch = (async () => {
@@ -79,6 +80,6 @@ describe("GroqForecastModel", () => {
     }) as any;
     const m = new GroqForecastModel({ apiKey: "k", fetch });
     await Promise.all(SPECIALISTS.slice(0, 4).map((p) => m.draft(p, spec, evidence, { text: "", sources: [] }, new Date())));
-    expect(peak).toBe(2);
+    expect(peak).toBe(1);
   });
 });
