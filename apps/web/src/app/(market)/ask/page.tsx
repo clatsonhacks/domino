@@ -40,7 +40,7 @@ export default function AskPage() {
           items={[
             ["Tools", "16"],
             ["Acts from", "your account"],
-            ["Limits", "10 / 50 HBAR"],
+            ["Limits", "10 / 50 USDC"],
             ["Every action", "on Hedera"],
           ]}
         />

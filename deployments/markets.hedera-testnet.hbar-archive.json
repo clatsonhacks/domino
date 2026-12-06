@@ -1,0 +1,13 @@
+{
+  "key": "hedera-testnet",
+  "network": "Hedera Testnet",
+  "chainId": 296,
+  "collateral": "0x0000000000000000000000000000000000000000",
+  "collateralSymbol": "HBAR",
+  "factory": "0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f",
+  "deployer": "0x68DF749d86fC7d39c6dAc19Da92598DDAf0bFa28",
+  "txs": {
+    "factory": "0xf31896c7fa5388c48133472e3e5c9eeccfbf5f7369ffc2d568c60906183f6c32"
+  },
+  "deployedAt": "2026-12-05T19:19:57.431Z"
+}

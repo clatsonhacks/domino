@@ -275,7 +275,7 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
   const buy = async () => {
     setLink(null);
     if (wallet) {
-      // your own wallet signs one transaction that pays HBAR with the buy
+      // your own wallet signs: approve USDC, then buy
       try {
         setState({ busy: true, msg: "confirm in your wallet…" });
         const hashes = await signPrepared("prepare_buy", { market: m.market, event, shares }, (what) => setState({ busy: true, msg: `confirm in your wallet: ${what}` }));
@@ -333,7 +333,7 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
           </>
         )}
         <label className="dk-ticket__label" htmlFor="tk-shares">
-          shares · 1 share pays 1 HBAR if right
+          shares · 1 share pays 1 USDC if right
         </label>
         <input id="tk-shares" className="dk-input" type="number" min={1} value={shares} onChange={(e) => setShares(Math.max(0, Number(e.target.value)))} />
         <div className="dk-ticket__quick">
@@ -346,15 +346,15 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
         <dl className="dk-ticket__sums">
           <div className="dk-kv">
             <dt>Costs about</dt>
-            <dd>{quote ? `${quote.cost} HBAR` : open ? "…" : "closed"}</dd>
+            <dd>{quote ? `${quote.cost} USDC` : open ? "…" : "closed"}</dd>
           </div>
           <div className="dk-kv">
             <dt>Fee, 1% to the creator</dt>
-            <dd>{quote ? `${quote.fee} HBAR` : "—"}</dd>
+            <dd>{quote ? `${quote.fee} USDC` : "—"}</dd>
           </div>
           <div className="dk-kv">
             <dt>Pays if right</dt>
-            <dd className="dk-gain">{shares.toFixed(2)} HBAR</dd>
+            <dd className="dk-gain">{shares.toFixed(2)} USDC</dd>
           </div>
         </dl>
         {state.err && <p className="dk-warn">{state.err}</p>}
@@ -393,7 +393,7 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
         )}
         <p className="dk-note">
           {wallet
-            ? "Your wallet signs one transaction on Hedera testnet and pays in HBAR; anything above the price comes back. Domino never holds your keys."
+            ? "Your wallet signs two transactions on Hedera testnet: approve USDC, then buy (gas in USDC). Domino never holds your keys."
             : key
               ? "Runs from your agent account inside its limits; logged on the market’s Hedera topic."
               : "Trade from MetaMask on Hedera testnet, or hand it to the agent with limits you set."}
@@ -462,8 +462,8 @@ export default function MarketView({ address }: { address: string }) {
         <Facts
           items={[
             ["Events", String(m.events.length)],
-            ["Liquidity", `${m.liquidity_b} HBAR`],
-            ["Creator's worst case", `${m.makerWorstCaseLoss} HBAR`],
+            ["Liquidity", `${m.liquidity_b} USDC`],
+            ["Creator's worst case", `${m.makerWorstCaseLoss} USDC`],
             ["Fee", `${m.feePercent}%`],
           ]}
         />

@@ -12,7 +12,7 @@ export interface ApiDeps {
   network: string;
   /** The Domino agent: accounts, tools, chat. */
   agent?: import("./agent/runtime.js").AgentRuntime;
-  /** Accounts the dashboard may create per UTC day (each gets 3 HBAR from the operator). Default 25. */
+  /** Accounts the dashboard may create per UTC day (each gets HBAR for gas and USDC from the operator). Default 25. */
   maxAccountsPerDay?: number;
   /** Domino Markets: list, draft and launch. */
   markets?: import("./marketops.js").MarketOps;

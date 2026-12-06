@@ -2,12 +2,12 @@
   "key": "hedera-testnet",
   "network": "Hedera Testnet",
   "chainId": 296,
-  "collateral": "0x0000000000000000000000000000000000000000",
-  "collateralSymbol": "HBAR",
-  "factory": "0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f",
+  "collateral": "0x0000000000000000000000000000000000068cda",
+  "collateralSymbol": "USDC",
+  "factory": "0xdd4f282cfdf0490d780e433ae38fe836b59d0fe7",
   "deployer": "0x68DF749d86fC7d39c6dAc19Da92598DDAf0bFa28",
   "txs": {
-    "factory": "0xf31896c7fa5388c48133472e3e5c9eeccfbf5f7369ffc2d568c60906183f6c32"
+    "factory": "0xdcca91e4db98e15b4a7e8dd217396e1ac57fca3afd471ad5d740dc45dbb2695f"
   },
-  "deployedAt": "2026-12-05T19:19:57.431Z"
+  "deployedAt": "2026-12-06T05:39:23.023Z"
 }

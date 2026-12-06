@@ -1,4 +1,4 @@
-import { loadDeployments, MarketsClient, type MarketsNetwork } from "@domino/markets";
+import { erc20Abi, loadDeployments, MarketsClient, toUnits, type MarketsNetwork } from "@domino/markets";
 import { createPublicClient, createWalletClient, http, parseEther, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { hederaTestnet } from "viem/chains";
@@ -9,14 +9,15 @@ import { AccountStore, fmt, type AgentAccount } from "./accounts.js";
 import type { ToolContext, TradingPort } from "./tools.js";
 
 const HEDERA_RPC = process.env.HEDERA_EVM_RPC_URL || "https://testnet.hashio.io/api";
-/** HBAR the operator gives a new agent account (testnet). */
-const START_HBAR = Number(process.env.AGENT_START_HBAR ?? 10);
+/** HBAR (for gas) and USDC (to trade) the operator gives a new agent account (testnet). */
+const START_HBAR = Number(process.env.AGENT_START_HBAR ?? 5);
+const START_USDC = Number(process.env.AGENT_START_USDC ?? 5);
 
 export interface AgentRuntime {
   accounts: AccountStore;
   /** Tool context for a caller (anonymous when no account). */
   context(user?: AgentAccount): ToolContext;
-  /** New agent account: key, API key, and a starting HBAR balance from the operator. */
+  /** New agent account: key, API key, HBAR for gas and some USDC from the operator. */
   createAccount(label?: string): Promise<{ account: AgentAccount; apiKey: string; funding: string }>;
   /** Fire stop-loss / take-profit rules whose trigger has been reached. */
   runRules(): Promise<number>;
@@ -39,6 +40,7 @@ export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStor
     user,
     trading: (u, network) => client(network, u.privateKey) as unknown as TradingPort,
     reader: (network) => client(network) as unknown as TradingPort,
+    collateral: (network) => deployments.get(network)!.collateral,
     postAction: async (chainId, msg) => void (await deps.domino.postAction(chainId, msg)),
   });
 
@@ -51,8 +53,8 @@ export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStor
       let funding = "not funded";
       const op = process.env.HEDERA_OPERATOR_KEY;
       if (op && /^(0x)?[0-9a-fA-F]{64}$/.test(op)) {
-        // Sending HBAR to a new EVM address creates its Hedera account. Markets pay in HBAR, so this
-        // is both the gas and the trading money; the user tops it up by sending HBAR to the address.
+        // Sending HBAR to a new EVM address creates its Hedera account (with automatic token
+        // associations), so it can then receive USDC. HBAR pays gas; USDC is what markets pay in.
         const signer = privateKeyToAccount(`0x${op.replace(/^0x/, "")}`);
         const transport = http(HEDERA_RPC);
         const wallet = createWalletClient({ account: signer, chain: hederaTestnet, transport });
@@ -60,7 +62,18 @@ export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStor
         const hash = await wallet.sendTransaction({ to: account.address, value: parseEther(String(START_HBAR)) });
         await pub.waitForTransactionReceipt({ hash });
         const c = client("hedera-testnet", account.privateKey);
-        funding = `${fmt(await c.balance(account.address))} HBAR from the operator; send more HBAR to ${account.address} to trade bigger`;
+        let usdc = "no USDC (the operator has none to give)";
+        try {
+          const units = toUnits(START_USDC);
+          if ((await c.balance(signer.address)) >= units) {
+            const t = await wallet.writeContract({ address: c.collateral, abi: erc20Abi, functionName: "transfer", args: [account.address, units], chain: hederaTestnet, account: signer });
+            await pub.waitForTransactionReceipt({ hash: t });
+            usdc = `${fmt(await c.balance(account.address))} USDC`;
+          }
+        } catch (e) {
+          usdc = `no USDC (${(e as Error).message.split("\n")[0]})`;
+        }
+        funding = `${START_HBAR} HBAR for gas and ${usdc} from the operator; send USDC to ${account.address} to trade bigger`;
       }
       log(`agent account ${account.userId} created at ${account.address} (${funding})`);
       return { account, apiKey, funding };
@@ -103,7 +116,7 @@ export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStor
               continue;
             }
             const r = await t.sell(m.address as Address, mask, amount, 300);
-            rule.result = `sold ${fmt(amount)} shares at ${(price * 100).toFixed(1)}% for ${fmt(r.quote.net)} HBAR`;
+            rule.result = `sold ${fmt(amount)} shares at ${(price * 100).toFixed(1)}% for ${fmt(r.quote.net)} USDC`;
             fired++;
             await deps.domino
               .postAction(m.chain.chainId, {

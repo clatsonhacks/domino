@@ -59,9 +59,9 @@ export default function PortfolioPage() {
         />
         <Facts
           items={[
-            ["Wallet", wallet ? `${wallet.hbar.toFixed(2)} HBAR` : "—"],
-            ["Agent account", data ? `${n(data.hbar).toFixed(2)} HBAR` : "—"],
-            ["Agent positions", data ? `${value.toFixed(2)} HBAR` : "—"],
+            ["Wallet", wallet ? `${wallet.usdc.toFixed(2)} USDC` : "—"],
+            ["Agent account", data ? `${n(data.usdc).toFixed(2)} USDC` : "—"],
+            ["Agent positions", data ? `${value.toFixed(2)} USDC` : "—"],
             [
               "Spent today",
               data ? `${spent.toFixed(2)} / ${daily.toFixed(0)}` : "—",
@@ -86,10 +86,10 @@ export default function PortfolioPage() {
                 <p className="dk-card__body">
                   You do not need this to trade: your wallet is enough. An agent
                   account is a separate Hedera address the Domino agent controls
-                  inside your limits (10 HBAR per trade, 50 per day), so it can
+                  inside your limits (10 USDC per trade, 50 per day), so it can
                   follow rules like “sell if the first event drops below 20%”
-                  and trade from Claude or ChatGPT. It starts with 10 testnet
-                  HBAR from Domino; send it more HBAR to trade bigger.
+                  and trade from Claude or ChatGPT. It starts with a little
+                  HBAR for gas and some testnet USDC from Domino; send it more USDC to trade bigger.
                 </p>
               </div>
             ) : (
@@ -266,11 +266,11 @@ export default function PortfolioPage() {
                 </div>
                 <div className="dk-kv">
                   <span>Per trade</span>
-                  <span>{data?.limits.perTrade ?? "—"} HBAR</span>
+                  <span>{data?.limits.perTrade ?? "—"} USDC</span>
                 </div>
                 <div className="dk-kv">
                   <span>Per day</span>
-                  <span>{data?.limits.daily ?? "—"} HBAR</span>
+                  <span>{data?.limits.daily ?? "—"} USDC</span>
                 </div>
                 <div className="dk-kv">
                   <span>Markets</span>

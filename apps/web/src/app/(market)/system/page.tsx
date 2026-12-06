@@ -13,7 +13,8 @@ const HEDERA: Row[] = [
   ["Agent registry topic", "0.0.11744097", `${HS}/topic/0.0.11744097`, "6 AI agents registered themselves"],
   ["Tariff news market topic", "0.0.11749682", `${HS}/topic/0.0.11749682`, "Trump tariff order → USD/JPY → gold → BTC, settled by the news oracle"],
   ["FOMC market topic", "0.0.11744550", `${HS}/topic/0.0.11744550`, "USD/JPY → gold → BTC → ETH, Dec 9"],
-  ["Market factory", "0xbf4b…ad4f", `${HS}/contract/0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f`, "deploys one LMSR market per set of linked events; every market pays in native HBAR"],
+  ["Market factory", "0xdd4f…0fe7", `${HS}/contract/0xdd4f282cfdf0490d780e433ae38fe836b59d0fe7`, "deploys one LMSR market per set of linked events; every market pays in USDC"],
+  ["USDC (Circle)", "0.0.429274", `${HS}/token/0.0.429274`, "Circle's native USDC on Hedera testnet; each market associates itself with it"],
   ["Specialists", "0.0.11744083 – 86", `${HS}/account/0.0.11744083`, "four forecasters, one account each"],
   ["Resolver / grader", "0.0.11744087 / 88", `${HS}/account/0.0.11744087`, "settles events from Pyth, scores agents"],
 ];
@@ -74,7 +75,7 @@ export default function SystemPage() {
             ["Markets on Hedera", markets.data ? String(hedera.length) : "—"],
             ["AI agents", "6"],
             ["Oracles", "Pyth + news"],
-            ["Tests passing", "307"],
+            ["Tests passing", "312"],
           ]}
         />
 

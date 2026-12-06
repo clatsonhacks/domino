@@ -11,7 +11,7 @@ import { describeState, eventMask, nodeOrder } from "./joint.js";
 
 const HELP = `markets <command>
 
-  deploy                                   deploy the market factory (markets pay in native HBAR) (OWNER_PRIVATE_KEY)
+  deploy                                   deploy the market factory, paid in Hedera testnet USDC (0.0.429274)
   create <chainId> [--b 10] [--fee-bps 100] [--source consensus|baseline]
                                            create a market for a registered chain, opening at the agents' forecast
   list                                     markets created by the factory
@@ -21,7 +21,7 @@ const HELP = `markets <command>
   sell <market> <event> <shares>
   resolve <market> <nodeId> <yes|no>       resolver only
   cancel <market>                          resolver only
-  balance                                  this key's HBAR
+  balance                                  this key's USDC
   redeem <market> | refund <market> | claim <market>
 
 Env: MARKETS_NETWORK (hedera-testnet, default | base-sepolia), MARKETS_KEY (default: the Hedera operator's ECDSA key

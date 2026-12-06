@@ -4,14 +4,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { shortAddr } from "@/lib/markets";
-import { connectWallet, disconnectWallet, HBAR_FAUCET, signPrepared, txUrl, useWallet, useWalletInfo } from "@/lib/wallet";
+import { connectWallet, disconnectWallet, HBAR_FAUCET, signPrepared, txUrl, USDC_FAUCET, useWallet, useWalletInfo } from "@/lib/wallet";
 import { Pill } from "./Page";
 
 const n = (s: string | undefined) => Number(s ?? 0);
 /** "a=yes, b=no" → { a: true, b: false }: the full path, which is exactly what the holding is. */
 const pathEvent = (path: string) => Object.fromEntries(path.split(", ").map((s) => s.split("=")).map(([k, v]) => [k!, v === "yes"]));
 
-/** Your own wallet on Hedera testnet: HBAR balance and positions; sell and collect from the wallet. */
+/** Your own wallet on Hedera testnet: USDC (to bet), HBAR (gas) and positions; sell and collect from the wallet. */
 export function WalletPanel() {
   const address = useWallet((s) => s.address);
   const error = useWallet((s) => s.error);
@@ -41,7 +41,7 @@ export function WalletPanel() {
           <span className="dk-card__label">your wallet</span>
           <span className="dk-card__meta">metamask · hedera testnet</span>
         </div>
-        <p className="dk-card__body">Connect MetaMask to trade from your own address, paying in HBAR. Domino prepares each transaction; your wallet signs it. No account, no key handed over.</p>
+        <p className="dk-card__body">Connect MetaMask to trade from your own address, paying in USDC. Domino prepares each transaction; your wallet signs it. No account, no key handed over.</p>
         {error && <p className="dk-warn">{error}</p>}
         <button className="dk-btn" onClick={() => void connectWallet()}>
           Connect MetaMask
@@ -49,7 +49,8 @@ export function WalletPanel() {
       </div>
     );
 
-  const noGas = data && data.hbar < 1;
+  const noGas = data && data.hbar < 2;
+  const noUsdc = data && data.usdc < 1;
   return (
     <div className="dk-card">
       <div className="dk-card__head">
@@ -61,16 +62,29 @@ export function WalletPanel() {
         </span>
       </div>
       <div className="dk-kv">
-        <span>HBAR (testnet)</span>
+        <span>USDC (testnet, to bet)</span>
+        <span>{data ? data.usdc.toFixed(2) : "…"}</span>
+      </div>
+      <div className="dk-kv">
+        <span>HBAR (for gas)</span>
         <span>{data ? data.hbar.toFixed(2) : "…"}</span>
       </div>
+      {noUsdc && (
+        <p className="dk-warn">
+          Markets pay in USDC. Get free testnet USDC at{" "}
+          <a className="dk-link" href={USDC_FAUCET} target="_blank" rel="noreferrer">
+            Circle&apos;s faucet ↗
+          </a>{" "}
+          (choose Hedera Testnet, paste your 0x address).
+        </p>
+      )}
       {noGas && (
         <p className="dk-warn">
-          Markets pay in HBAR. Get free testnet HBAR at the{" "}
+          Each transaction costs a little HBAR for gas (about 1 for a buy). Get free testnet HBAR at the{" "}
           <a className="dk-link" href={HBAR_FAUCET} target="_blank" rel="noreferrer">
             Hedera faucet ↗
-          </a>{" "}
-          (paste your 0x address).
+          </a>
+          .
         </p>
       )}
       <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>

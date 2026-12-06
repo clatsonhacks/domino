@@ -40,7 +40,9 @@ interface IERC20Min {
  * Collateral: with `collateral == address(0)` the market runs on the chain's native coin (HBAR on
  * Hedera: amounts are tinybars, so 1 share pays 1e8 tinybars = 1 HBAR). Buys are paid with
  * msg.value (any excess is returned), sells, redemptions and refunds are paid in HBAR.
- * Otherwise `collateral` is an ERC-20 (kept for markets deployed before the switch to HBAR).
+ * Otherwise `collateral` is an ERC-20. On Hedera that is an HTS token such as Circle's USDC
+ * (0.0.429274 on testnet) through its ERC-20 facade; a contract must be associated with an HTS
+ * token before it can hold it, so the factory calls `associateCollateral()` on every new market.
  */
 contract DominoMarket {
     enum Status {
@@ -174,6 +176,21 @@ contract DominoMarket {
     /// @notice True when the market runs on the native coin (HBAR) rather than a token.
     function isNative() public view returns (bool) {
         return address(collateral) == address(0);
+    }
+
+    /// @notice Associate this market with its collateral token (HIP-719 `associate()` on the HTS
+    /// token facade), so it can receive it. Needed on Hedera; elsewhere the call fails harmlessly
+    /// (a plain ERC-20 has no `associate`). Anyone may call it; it only ever affects this market.
+    /// @return ok whether the token accepted the association
+    function associateCollateral() external returns (bool ok) {
+        if (isNative()) return false;
+        bytes memory data;
+        (ok, data) = address(collateral).call(abi.encodeWithSignature("associate()"));
+        // HIP-719 returns an int64 response code; 22 = SUCCESS, 194 = already associated
+        if (ok && data.length >= 32) {
+            int256 code = abi.decode(data, (int256));
+            ok = code == 22 || code == 194;
+        }
     }
 
     /// @notice Open trading once the maker's worst-case loss is covered by the collateral held.
@@ -529,6 +546,7 @@ contract DominoMarketFactory {
             m.activate{value: msg.value}();
         } else {
             if (msg.value != 0) revert TransferFailed();
+            m.associateCollateral(); // Hedera HTS tokens (USDC); a no-op for plain ERC-20s
             (bool ok, bytes memory data) = address(collateral).call(abi.encodeWithSelector(IERC20Min.transferFrom.selector, msg.sender, address(m), p.deposit));
             if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) revert TransferFailed();
             m.activate();

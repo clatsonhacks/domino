@@ -270,7 +270,7 @@ export default function CreatePage() {
                 {!launch ? (
                   <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 12, alignItems: "end" }}>
                     <label>
-                      <span className="dk-ticket__label">liquidity (HBAR)</span>
+                      <span className="dk-ticket__label">liquidity (USDC)</span>
                       <input className="dk-input" style={{ margin: 0 }} type="number" min={1} max={100} value={liquidity} onChange={(e) => setLiquidity(Number(e.target.value))} />
                     </label>
                     <button className="dk-btn is-block" onClick={runLaunch} disabled={busy !== null}>

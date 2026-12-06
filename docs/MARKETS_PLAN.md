@@ -20,7 +20,7 @@ Status as of 2026-12-05. The concept and the reasoning are in [PLAN.md §5](PLAN
 ## Decisions that differ from PLAN.md
 
 - **Markets run on Hedera** (Hedera testnet EVM, chain 296), next to the agents, forecasts and resolutions. The contracts are plain EVM with the compiler pinned to Cancun, and the collateral is a plain ERC-20, so no HTS token association is needed. The first deployment, on Base Sepolia next to the Bloxchain treasury, stays live, and the relay serves both networks.
-- **Markets pay in native HBAR.** The factory's collateral is `address(0)`: buys send HBAR with the call (`msg.value`, any excess comes straight back), and sells, winnings, refunds and fees are paid in HBAR. Inside the EVM amounts are tinybars, so 1 share = 1e8 tinybars = 1 HBAR (JSON-RPC values are weibars, tinybars × 1e10). No token, no approval step, no faucet: testnet HBAR comes from the Hedera faucet. The first markets used a test token, tUSDC; they stay on-chain as history on the earlier factory.
+- **Markets pay in USDC** (since Dec 6): Circle's native USDC on Hedera, HTS token `0.0.429274` on testnet (EVM `0x…068cda`), 6 decimals, used through its ERC-20 facade. A Hedera contract must be associated with an HTS token before it can hold it, so the factory calls `associateCollateral()` (HIP-719 `associate()`) on every new market. Buys are approve + buy; gas is HBAR. Before that, markets briefly paid in **native HBAR**: The factory's collateral is `address(0)`: buys send HBAR with the call (`msg.value`, any excess comes straight back), and sells, winnings, refunds and fees are paid in HBAR. Inside the EVM amounts are tinybars, so 1 share = 1e8 tinybars = 1 HBAR (JSON-RPC values are weibars, tinybars × 1e10). No token, no approval step, no faucet: testnet HBAR comes from the Hedera faucet. The first markets used a test token, tUSDC; they stay on-chain as history on the earlier factory.
 - **No conditional bets in v1; compound events instead.** An event is any AND/OR/NOT combination of node outcomes. Because they are all priced by one maker, a conditional exposure can be built from compound events. A one-click "A given B" ticket comes later.
 - **v1 trust: one resolver address, no challenge window.** The resolver key is separate from the market creator. A governed resolver with a challenge window is step 6.
 
@@ -50,7 +50,8 @@ Live on **Hedera testnet** (home):
 
 | What | Address |
 |---|---|
-| `DominoMarketFactory`, native HBAR | [`0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f`](https://hashscan.io/testnet/contract/0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f) |
+| `DominoMarketFactory`, USDC | [`0xdd4f282cfdf0490d780e433ae38fe836b59d0fe7`](https://hashscan.io/testnet/contract/0xdd4f282cfdf0490d780e433ae38fe836b59d0fe7) |
+| Earlier factory, native HBAR (history) | [`0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f`](https://hashscan.io/testnet/contract/0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f) |
 | Earlier factory, test token tUSDC (history) | [`0x29b54b1ca284a5066d0c3bb1617027b7af5dec12`](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
 | Market resolver (relay key; funded with 10 HBAR) | `0x096a04e9711E8D8762fe16bBE8c8807788fbb360` |
 | Market on the BTC → ETH chain for 14:00 UTC, opened at the agents' consensus | [`0x025bd2bB3A2B3258567b1020600ce040B488D8fE`](https://hashscan.io/testnet/contract/0x025bd2bB3A2B3258567b1020600ce040B488D8fE) |
@@ -130,7 +131,7 @@ The first Base market resolved fully by itself: BTC up at 13:31 and ETH up at 14
 | Write | `launch_market`, `buy`, `sell`, `redeem`, `set_rule`, `cancel_rule` |
 
 **Agent accounts:**
-- One Hedera EVM account per user, created with 10 testnet HBAR from the operator (gas and trading money); the user tops it up by sending HBAR to it. Default limits: 10 HBAR a trade, 50 a day.
+- One Hedera EVM account per user, created with 10 testnet HBAR from the operator (gas and trading money); the user tops it up by sending HBAR to it. Default limits: 10 USDC a trade, 50 a day (now funded with 5 HBAR for gas and 5 USDC).
 - The user holds an API key that is shown once and stored only as a hash. Their public id is a prefix of that hash.
 - **Limits are checked before anything is sent:** per-trade cap, daily cap, an optional market allowlist, a kill switch, and launches per day.
 - Every write is logged to the market's chain topic as an HCS `action` message.

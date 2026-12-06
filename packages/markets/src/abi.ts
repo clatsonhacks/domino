@@ -37,6 +37,7 @@ export const marketAbi = parseAbi([
   "function spent(address user) view returns (int256)",
   "function buy(uint64 e, uint256 amount, uint256 maxCost) payable returns (uint256 total)",
   "function isNative() view returns (bool)",
+  "function associateCollateral() returns (bool ok)",
   "function sell(uint64 e, uint256 amount, uint256 minProceeds) returns (uint256 net)",
   "function resolveNode(uint8 node, bool happened)",
   "function cancel()",
@@ -64,7 +65,7 @@ export const erc20Abi = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function allowance(address owner, address spender) view returns (uint256)",
   "function approve(address spender, uint256 amount) returns (bool)",
-  "function faucet()",
+  "function transfer(address to, uint256 amount) returns (bool)",
   "function decimals() view returns (uint8)",
   "function symbol() view returns (string)",
 ]);

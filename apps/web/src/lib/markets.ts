@@ -92,8 +92,8 @@ export const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 export interface AccountInfo {
   address: string;
   network: string;
-  /** HBAR balance (2 decimals). */
-  hbar: string;
+  /** USDC balance (2 decimals). */
+  usdc: string;
   limits: { perTrade: string; daily: string; killed: boolean; allowedMarkets: string[] | "all" };
   today: { spent: string; launches: number };
   rules: { id: string; kind: string; price: number; market: string }[];

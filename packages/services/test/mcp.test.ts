@@ -30,6 +30,7 @@ async function connect(withUser: boolean) {
     user: withUser ? account : undefined,
     trading: () => port,
     reader: () => port,
+    collateral: () => M,
   };
   const [a, b] = InMemoryTransport.createLinkedPair();
   await createMcpServer(ctx).connect(a);

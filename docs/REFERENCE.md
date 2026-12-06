@@ -107,7 +107,8 @@ Prediction markets on linked event chains, on **Hedera testnet**. One market mak
 
 | What | Link |
 |---|---|
-| Market factory (Hedera testnet); every market pays in **native HBAR** | [0xbf4b…ad4f](https://hashscan.io/testnet/contract/0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f) |
+| Market factory (Hedera testnet); every market pays in **USDC** (Circle, HTS 0.0.429274) | [0xdd4f…0fe7](https://hashscan.io/testnet/contract/0xdd4f282cfdf0490d780e433ae38fe836b59d0fe7) |
+| Earlier factory, paid in native HBAR (history) | [0xbf4b…ad4f](https://hashscan.io/testnet/contract/0xbf4be58ca1ce8e13ae110bb6e8e42ca73c37ad4f) |
 | Earlier factory, paid in the retired test token tUSDC (history only) | [0x29b5…ec12](https://hashscan.io/testnet/contract/0x29b54b1ca284a5066d0c3bb1617027b7af5dec12) |
 | Live market on a BTC → ETH chain | [0x025b…D8fE](https://hashscan.io/testnet/contract/0x025bd2bB3A2B3258567b1020600ce040B488D8fE) |
 
@@ -117,7 +118,7 @@ Proven live: when BTC resolved up on HCS, the relay reported it to the market 36
 M="node --env-file=.env packages/markets/dist/cli.js"
 $M list                                   # markets on Hedera testnet (MARKETS_NETWORK=base-sepolia for Base)
 $M status <market>                        # event prices and every path
-$M balance                                # this key's HBAR (markets pay in HBAR; 1 share pays 1 HBAR)
+$M balance                                # this key's USDC (markets pay in USDC; 1 share pays 1 USDC)
 $M buy <market> eth_up 3                  # events: node ids, "!" negates, "," is AND
 $M create <chainId> --b 10                # market for a registered chain, opening at the agents' forecast
 ```
@@ -128,7 +129,7 @@ The Domino agent's 16 tools (list, explain and draft markets; launch; quote, buy
 
 ```bash
 D="node --env-file=.env packages/services/dist/cli.js"
-$D agent:create me          # agent account + API key (shown once), 10 testnet HBAR to start
+$D agent:create me          # agent account + API key (shown once), HBAR for gas and some USDC
 $D mcp:http 8790            # Streamable HTTP at http://127.0.0.1:8790/mcp (Authorization: Bearer <key>)
 ```
 

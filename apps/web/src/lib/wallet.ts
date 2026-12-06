@@ -15,6 +15,8 @@ import { callAgentTool, type AccountInfo } from "./markets";
 export const HEDERA = hederaTestnet; // chain id 296
 const RPC = "https://testnet.hashio.io/api";
 export const HBAR_FAUCET = "https://portal.hedera.com/faucet";
+/** Circle's faucet: choose Hedera Testnet, USDC. */
+export const USDC_FAUCET = "https://faucet.circle.com";
 export const txUrl = (h: string) => `https://hashscan.io/testnet/transaction/${h}`;
 
 declare global {
@@ -115,12 +117,12 @@ export async function disconnectWallet(): Promise<void> {
   }
 }
 
-/** `value` (optional) is HBAR in weibars, hex: buys pay with the call. */
+/** `value` (optional) is HBAR in weibars, hex; USDC markets send none (approve, then buy). */
 type Prepared = { network: string; transactions: { to: Address; data: Hex; value?: Hex; what: string }[] };
 
 /**
  * Ask the API for the unsigned transactions of a `prepare_*` tool and send each from the wallet,
- * waiting for every receipt. `onStep` reports progress ("buy 5 shares for up to 2.6 HBAR").
+ * waiting for every receipt. `onStep` reports progress ("approve 2.61 USDC", "buy 5 shares").
  */
 export async function signPrepared(tool: string, input: unknown, onStep?: (what: string) => void): Promise<Hex[]> {
   const eth = provider();
@@ -181,9 +183,10 @@ export async function signPrepared(tool: string, input: unknown, onStep?: (what:
 
 export const hbarBalance = (a: Address) => pub.getBalance({ address: a });
 
-export type WalletInfo = Pick<AccountInfo, "address" | "positions"> & { hbar: number };
+/** `usdc`: what markets pay in; `hbar`: gas. */
+export type WalletInfo = Pick<AccountInfo, "address" | "positions"> & { usdc: number; hbar: number };
 
-/** The connected wallet's HBAR (what markets pay in, and gas) and its positions in every Hedera market. */
+/** The connected wallet's USDC (what markets pay in), HBAR (gas) and its positions in every Hedera market. */
 export function useWalletInfo() {
   const address = useWallet((s) => s.address);
   return useQuery<WalletInfo>({
@@ -192,9 +195,9 @@ export function useWalletInfo() {
     refetchInterval: 15_000,
     queryFn: async () => {
       // balance straight from the RPC (full precision), positions from the API
-      const [r, hbar] = await Promise.all([callAgentTool<Omit<WalletInfo, "hbar">>("wallet", { address }, null), hbarBalance(address!)]);
+      const [r, hbar] = await Promise.all([callAgentTool<{ address: Address; usdc: string; positions: WalletInfo["positions"] }>("wallet", { address }, null), hbarBalance(address!)]);
       if (!r.ok) throw new Error(r.error);
-      return { ...r.result, hbar: Number(hbar) / 1e18 };
+      return { ...r.result, usdc: Number(r.result.usdc), hbar: Number(hbar) / 1e18 };
     },
   });
 }

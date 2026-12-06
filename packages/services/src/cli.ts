@@ -26,7 +26,7 @@ const HELP = `domino <command>
   market:launch <draft.json|spec.json> [b] [network]
                              register the chain and request a market; the daemon opens it after the agents forecast
   markets                    list markets on every network
-  agent:create [label]       new agent account (limits, 10 HBAR to start); prints its API key once
+  agent:create [label]       new agent account (limits, HBAR for gas and some USDC); prints its API key once
   agent:tools                list the agent's tools and their input schemas
   agent:tool <name> [json]   run a tool (DOMINO_AGENT_API_KEY selects the account)
   mcp                        MCP server on stdio (Claude Desktop / Claude Code); DOMINO_AGENT_API_KEY = your key

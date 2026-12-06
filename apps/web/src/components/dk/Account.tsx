@@ -32,7 +32,7 @@ export function Account({ compact }: { compact?: boolean }) {
           <i aria-hidden />
           agent connected
         </span>
-        {data && <span className="dk-mono dk-muted" style={{ fontSize: 11 }}>{data.address.slice(0, 8)}… · {Number(data.hbar).toFixed(2)} HBAR · limit {data.limits.perTrade}/trade</span>}
+        {data && <span className="dk-mono dk-muted" style={{ fontSize: 11 }}>{data.address.slice(0, 8)}… · {Number(data.usdc).toFixed(2)} USDC · limit {data.limits.perTrade}/trade</span>}
         <button className="dk-mono dk-faint" style={{ fontSize: 11, marginLeft: "auto" }} onClick={() => setKey(null)}>
           disconnect
         </button>
@@ -43,7 +43,7 @@ export function Account({ compact }: { compact?: boolean }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       {!compact && (
         <p className="dk-card__body" style={{ fontSize: 13 }}>
-          Reading needs nothing. To trade or launch, the agent acts from <b style={{ color: "var(--ink)", fontWeight: 500 }}>your own agent account</b> on Hedera, inside its limits (10 HBAR a trade, 50 a day), and logs every action on Hedera.
+          Reading needs nothing. To trade or launch, the agent acts from <b style={{ color: "var(--ink)", fontWeight: 500 }}>your own agent account</b> on Hedera, inside its limits (10 USDC a trade, 50 a day), and logs every action on Hedera.
         </p>
       )}
       <div style={{ display: "flex", gap: 8 }}>

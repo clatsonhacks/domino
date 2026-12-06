@@ -11,9 +11,9 @@ import type { Address, Hex } from "viem";
  */
 
 export interface Limits {
-  /** Max HBAR per trade, in tinybars (1 HBAR = 1e8). */
+  /** Max USDC per trade, in base units (6 decimals). */
   perTradeUnits: string;
-  /** Max HBAR spent per UTC day, in tinybars. */
+  /** Max USDC spent per UTC day, in base units. */
   dailyUnits: string;
   /** If set, the agent may only trade these markets. */
   allowedMarkets?: string[];
@@ -50,25 +50,30 @@ export interface AgentAccount {
   usage: { day: string; spentUnits: string; launches: number };
   rules: Rule[];
   createdAt: string;
-  /** "tinybar" once amounts are HBAR base units (8 decimals); older accounts used 6-decimal HBAR. */
-  unit?: "tinybar";
+  /**
+   * Unit of the stored amounts: "usdc" (6 decimals). Accounts from the short HBAR period stored
+   * tinybars (8 decimals, "tinybar"); the first accounts stored 6-decimal tUSDC (no unit).
+   */
+  unit?: "usdc" | "tinybar";
 }
 
-/** Accounts from the HBAR era stored 6-decimal amounts: scale them to tinybars once. */
+/** Bring stored amounts to USDC base units (6 decimals) once: tinybar-era accounts are divided by 100. */
 function migrate(a: AgentAccount): AgentAccount {
-  if (a.unit === "tinybar") return a;
-  const x100 = (v: string) => (BigInt(v) * 100n).toString();
-  a.limits.perTradeUnits = x100(a.limits.perTradeUnits);
-  a.limits.dailyUnits = x100(a.limits.dailyUnits);
-  a.usage.spentUnits = x100(a.usage.spentUnits);
-  for (const r of a.rules) r.shares = x100(r.shares);
-  a.unit = "tinybar";
+  if (a.unit === "usdc") return a;
+  if (a.unit === "tinybar") {
+    const d100 = (v: string) => (BigInt(v) / 100n).toString();
+    a.limits.perTradeUnits = d100(a.limits.perTradeUnits);
+    a.limits.dailyUnits = d100(a.limits.dailyUnits);
+    a.usage.spentUnits = d100(a.usage.spentUnits);
+    for (const r of a.rules) r.shares = d100(r.shares);
+  }
+  a.unit = "usdc";
   return a;
 }
 
 export const DEFAULT_LIMITS: Limits = {
-  perTradeUnits: "1000000000", // 10 HBAR
-  dailyUnits: "5000000000", // 50 HBAR
+  perTradeUnits: "10000000", // 10 USDC
+  dailyUnits: "50000000", // 50 USDC
   launchesPerDay: 2,
   killed: false,
 };
@@ -116,7 +121,7 @@ export class AccountStore {
       usage: { day: today(), spentUnits: "0", launches: 0 },
       rules: [],
       createdAt: new Date().toISOString(),
-      unit: "tinybar",
+      unit: "usdc",
     };
     const all = await this.all();
     all[account.userId] = account;
@@ -124,7 +129,7 @@ export class AccountStore {
     return { account, apiKey };
   }
 
-  /** Accounts created on a UTC day (to cap how much HBAR the operator gives away). */
+  /** Accounts created on a UTC day (to cap how much HBAR and USDC the operator gives away). */
   async createdOn(day = today()): Promise<number> {
     return Object.values(await this.all()).filter((a) => a.createdAt.slice(0, 10) === day).length;
   }
@@ -156,10 +161,10 @@ export function checkTrade(account: AgentAccount, market: string, costUnits: big
   if (l.killed) return "the kill switch is on for this account";
   if (l.allowedMarkets && !l.allowedMarkets.map((m) => m.toLowerCase()).includes(market.toLowerCase()))
     return "this market is not on the account's allowed list";
-  if (costUnits > BigInt(l.perTradeUnits)) return `cost ${fmt(costUnits)} HBAR is over the per-trade limit of ${fmt(BigInt(l.perTradeUnits))}`;
+  if (costUnits > BigInt(l.perTradeUnits)) return `cost ${fmt(costUnits)} USDC is over the per-trade limit of ${fmt(BigInt(l.perTradeUnits))}`;
   const after = BigInt(account.usage.spentUnits) + costUnits;
   if (after > BigInt(l.dailyUnits))
-    return `this would bring today's spending to ${fmt(after)} HBAR, over the daily limit of ${fmt(BigInt(l.dailyUnits))}`;
+    return `this would bring today's spending to ${fmt(after)} USDC, over the daily limit of ${fmt(BigInt(l.dailyUnits))}`;
   return undefined;
 }
 
@@ -180,5 +185,5 @@ function rollDay(account: AgentAccount, now: Date): void {
   if (account.usage.day !== d) account.usage = { day: d, spentUnits: "0", launches: 0 };
 }
 
-/** Tinybars as HBAR, 2 decimals. */
-export const fmt = (units: bigint) => (Number(units) / 1e8).toFixed(2);
+/** USDC base units as USDC, 2 decimals. */
+export const fmt = (units: bigint) => (Number(units) / 1e6).toFixed(2);

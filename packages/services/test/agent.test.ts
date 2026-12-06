@@ -17,20 +17,20 @@ const listing: MarketListing = {
   chain: { chainId: "c1", title: "BTC → ETH", topicId: "0.0.1", nodes: [{ id: "btc_down", label: "BTC down" }, { id: "eth_down", label: "ETH down" }] },
 };
 
-async function setup(costUnits = 200_000_000n) {
+async function setup(costUnits = 2_000_000n) {
   const accounts = new AccountStore(await mkdtemp(join(tmpdir(), "agent-")));
-  const { account, apiKey } = await accounts.create("test", { perTradeUnits: "500000000", dailyUnits: "800000000" });
+  const { account, apiKey } = await accounts.create("test", { perTradeUnits: "5000000", dailyUnits: "8000000" });
   const sent: string[] = [];
   const logged: ActionMessage[] = [];
   const port: TradingPort = {
     view: async () => view,
     eventPrice: async () => WAD / 5n,
     quoteBuy: async () => ({ cost: costUnits, fee: 0n, total: costUnits }),
-    quoteSell: async () => ({ proceeds: 100_000_000n, fee: 0n, net: 100_000_000n }),
+    quoteSell: async () => ({ proceeds: 1_000_000n, fee: 0n, net: 1_000_000n }),
     buy: async (_m, mask, amount) => (sent.push(`buy ${mask} ${amount}`), { hash: `0x${"11".repeat(32)}` as const, quote: { total: costUnits } }),
-    sell: async (_m, mask, amount) => (sent.push(`sell ${mask} ${amount}`), { hash: `0x${"22".repeat(32)}` as const, quote: { net: 100_000_000n } }),
+    sell: async (_m, mask, amount) => (sent.push(`sell ${mask} ${amount}`), { hash: `0x${"22".repeat(32)}` as const, quote: { net: 1_000_000n } }),
     positions: async () => [],
-    balance: async () => 100_000_000_000n,
+    balance: async () => 1_000_000_000n,
     ensureFunds: async () => {},
     redeem: async () => `0x${"33".repeat(32)}` as const,
     refund: async () => `0x${"44".repeat(32)}` as const,
@@ -42,6 +42,7 @@ async function setup(costUnits = 200_000_000n) {
     user: withUser ? account : undefined,
     trading: () => port,
     reader: () => port,
+    collateral: () => "0x00000000000000000000000000000000000000cc",
     postAction: async (_c, msg) => void logged.push(msg),
   });
   return { accounts, account, apiKey, sent, logged, ctx };
@@ -59,11 +60,11 @@ describe("agent accounts", () => {
   it("limits: per trade, per day, allowlist, kill switch, and the daily reset", async () => {
     const { account } = await setup();
     const d1 = new Date("2026-12-05T10:00:00Z");
-    expect(checkTrade(account, M, 600_000_000n, d1)).toMatch(/per-trade limit/);
-    expect(checkTrade(account, M, 500_000_000n, d1)).toBeUndefined();
-    account.usage.spentUnits = "500000000";
-    expect(checkTrade(account, M, 400_000_000n, d1)).toMatch(/daily limit/);
-    expect(checkTrade(account, M, 400_000_000n, new Date("2026-12-06T00:01:00Z"))).toBeUndefined(); // new day
+    expect(checkTrade(account, M, 6_000_000n, d1)).toMatch(/per-trade limit/);
+    expect(checkTrade(account, M, 5_000_000n, d1)).toBeUndefined();
+    account.usage.spentUnits = "5000000";
+    expect(checkTrade(account, M, 4_000_000n, d1)).toMatch(/daily limit/);
+    expect(checkTrade(account, M, 4_000_000n, new Date("2026-12-06T00:01:00Z"))).toBeUndefined(); // new day
     account.limits.allowedMarkets = ["0x00000000000000000000000000000000000000bb"];
     expect(checkTrade(account, M, 1n)).toMatch(/allowed list/);
     account.limits.allowedMarkets = undefined;
@@ -72,36 +73,47 @@ describe("agent accounts", () => {
   });
 });
 
-describe("HBAR units", () => {
-  it("scales accounts stored in 6-decimal tUSDC units to tinybars once", async () => {
+describe("USDC units", () => {
+  it("scales accounts from the 8-decimal HBAR period back to 6-decimal USDC once", async () => {
     const dir = await mkdtemp(join(tmpdir(), "agent-"));
     const accounts = new AccountStore(dir);
     const { account } = await accounts.create("old");
     const file = join(dir, "agent-accounts.json");
     const raw = JSON.parse(await readFile(file, "utf8"));
-    raw[account.userId] = { ...raw[account.userId], unit: undefined, limits: { ...account.limits, perTradeUnits: "25000000", dailyUnits: "100000000" }, usage: { ...account.usage, spentUnits: "1000000" } };
+    raw[account.userId] = { ...raw[account.userId], unit: "tinybar", limits: { ...account.limits, perTradeUnits: "1000000000", dailyUnits: "5000000000" }, usage: { ...account.usage, spentUnits: "100000000" } };
     await writeFile(file, JSON.stringify(raw));
     const a = (await accounts.get(account.userId))!;
-    expect([a.limits.perTradeUnits, a.limits.dailyUnits, a.usage.spentUnits, a.unit]).toEqual(["2500000000", "10000000000", "100000000", "tinybar"]);
+    expect([a.limits.perTradeUnits, a.limits.dailyUnits, a.usage.spentUnits, a.unit]).toEqual(["10000000", "50000000", "1000000", "usdc"]);
     await accounts.save(a);
-    expect((await accounts.get(account.userId))!.limits.perTradeUnits).toBe("2500000000"); // not scaled twice
+    expect((await accounts.get(account.userId))!.limits.perTradeUnits).toBe("10000000"); // not scaled twice
+  });
+
+  it("keeps accounts that were already 6-decimal (the first tUSDC accounts)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "agent-"));
+    const accounts = new AccountStore(dir);
+    const { account } = await accounts.create("first");
+    const file = join(dir, "agent-accounts.json");
+    const raw = JSON.parse(await readFile(file, "utf8"));
+    raw[account.userId] = { ...raw[account.userId], unit: undefined, limits: { ...account.limits, perTradeUnits: "25000000" } };
+    await writeFile(file, JSON.stringify(raw));
+    expect((await accounts.get(account.userId))!.limits.perTradeUnits).toBe("25000000");
   });
 });
 
 describe("agent tools", () => {
   it("buys within limits, records spend and logs the action to HCS", async () => {
-    const { ctx, sent, logged, accounts, account } = await setup(200_000_000n);
+    const { ctx, sent, logged, accounts, account } = await setup(2_000_000n);
     const r = await callTool(ctx(), "buy", { market: M, event: { eth_down: true }, shares: 5 });
     expect(r.ok).toBe(true);
-    expect(sent).toEqual(["buy 12 500000000"]); // eth_down=yes -> states 2 and 3 -> mask 0b1100
-    expect(logged[0]).toMatchObject({ type: "action", tool: "buy", user: account.userId, market: M, amountUnits: "200000000" });
-    expect((await accounts.get(account.userId))!.usage.spentUnits).toBe("200000000");
+    expect(sent).toEqual(["buy 12 5000000"]); // eth_down=yes -> states 2 and 3 -> mask 0b1100
+    expect(logged[0]).toMatchObject({ type: "action", tool: "buy", user: account.userId, market: M, amountUnits: "2000000" });
+    expect((await accounts.get(account.userId))!.usage.spentUnits).toBe("2000000");
   });
 
   it("refuses a trade over the limit and sends nothing", async () => {
-    const { ctx, sent, logged } = await setup(600_000_000n);
+    const { ctx, sent, logged } = await setup(6_000_000n);
     const r = await callTool(ctx(), "buy", { market: M, event: { btc_down: true }, shares: 50 });
-    expect(r).toEqual({ ok: false, error: expect.stringMatching(/refused: cost 6.00 HBAR is over the per-trade limit/) });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/refused: cost 6.00 USDC is over the per-trade limit/) });
     expect(sent).toEqual([]);
     expect(logged).toEqual([]);
   });
@@ -118,18 +130,17 @@ describe("agent tools", () => {
     const { ctx } = await setup();
     const list = (await callTool(ctx(false), "list_markets", {})) as { ok: true; result: { events: { probability: number }[] }[] };
     expect(list.result[0]!.events.map((e) => e.probability)).toEqual([25, 20]);
-    const prep = (await callTool(ctx(false), "prepare_buy", { market: M, event: { btc_down: true, eth_down: false }, shares: 2 })) as { ok: true; result: { transactions: { to: string; value: string }[] } };
-    // one payable buy: HBAR rides along as value (weibars), no token approval
-    expect(prep.result.transactions.map((t) => t.to)).toEqual([M]);
-    expect(BigInt(prep.result.transactions[0]!.value) % 10_000_000_000n).toBe(0n);
-    expect(BigInt(prep.result.transactions[0]!.value)).toBeGreaterThan(200_000_000n * 10_000_000_000n);
+    const prep = (await callTool(ctx(false), "prepare_buy", { market: M, event: { btc_down: true, eth_down: false }, shares: 2 })) as { ok: true; result: { transactions: { to: string; value?: string }[] } };
+    // approve USDC to the market, then buy; no HBAR is sent with either
+    expect(prep.result.transactions.map((t) => t.to)).toEqual(["0x00000000000000000000000000000000000000cc", M]);
+    expect(prep.result.transactions.every((t) => t.value === undefined)).toBe(true);
   });
 
   it("stores rules and publishes JSON schemas for every tool", async () => {
     const { ctx, accounts, account } = await setup();
     const r = await callTool(ctx(), "set_rule", { market: M, event: { eth_down: true }, kind: "stop_loss", price: 0.1, shares: 3 });
     expect(r.ok).toBe(true);
-    expect((await accounts.get(account.userId))!.rules[0]).toMatchObject({ kind: "stop_loss", mask: "12", shares: "300000000" });
+    expect((await accounts.get(account.userId))!.rules[0]).toMatchObject({ kind: "stop_loss", mask: "12", shares: "3000000" });
     const schemas = toolSchemas();
     expect(schemas.length).toBeGreaterThanOrEqual(14);
     expect(schemas.find((s) => s.name === "buy")!.inputSchema).toMatchObject({ type: "object", required: expect.arrayContaining(["market", "event", "shares"]) });

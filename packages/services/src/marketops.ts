@@ -9,7 +9,7 @@ import type { ChainEntry, DataStore } from "./store.js";
 
 export interface MarketRequest {
   network: MarketsNetwork;
-  /** Liquidity parameter in HBAR (whole units); the deposit is about b x ln(1 / rarest path). */
+  /** Liquidity parameter in USDC (whole units); the deposit is about b x ln(1 / rarest path). */
   b: number;
   feeBps: number;
   requestedAt: string;

@@ -21,7 +21,7 @@ export interface MarketsConfig {
   /** Defaults to hedera-testnet. */
   network?: MarketsNetwork;
   factory: Address;
-  /** address(0) = the native coin (HBAR on Hedera); otherwise an ERC-20. */
+  /** The collateral token: Circle's USDC on Hedera (HTS, via its ERC-20 facade). address(0) = native HBAR (older markets). */
   collateral: Address;
   rpcUrl?: string;
   chain?: Chain;
@@ -51,13 +51,19 @@ export interface MarketView {
 const SLIPPAGE_DEFAULT_BPS = 100;
 
 /**
- * Collateral base units per share. Markets pay in native HBAR: inside the EVM amounts are tinybars
- * (1 HBAR = 1e8), so 1 share = 1e8 = 1 HBAR. JSON-RPC values are weibars (tinybars x 1e10).
+ * Markets pay in USDC: Circle's native USDC on Hedera (HTS token 0.0.429274 on testnet, 6 decimals),
+ * so 1 share = 1e6 base units = 1 USDC. Gas is paid in HBAR, as on any Hedera account.
  */
-export const DECIMALS = 8;
+export const DECIMALS = 6;
 export const UNIT = 10n ** BigInt(DECIMALS);
-export const WEIBAR_PER_TINYBAR = 10_000_000_000n;
-export const SYMBOL = "HBAR";
+export const SYMBOL = "USDC";
+/** Circle's USDC on Hedera, as an EVM address (long-zero form of the token id). */
+export const USDC_ADDRESS: Record<"hedera-testnet" | "hedera-mainnet", Address> = {
+  "hedera-testnet": "0x0000000000000000000000000000000000068cda", // 0.0.429274
+  "hedera-mainnet": "0x000000000000000000000000000000000006f89a", // 0.0.456858
+};
+/** Native HBAR inside the EVM is in tinybars; JSON-RPC values are weibars (x 1e10). */
+const WEIBAR_PER_TINYBAR = 10_000_000_000n;
 
 /** Worst-case loss of the market maker, b * ln(S0 / w_min), in collateral units (rounded up). */
 export function lossBoundOf(openingProbs: bigint[], b: bigint): bigint {
@@ -115,23 +121,18 @@ export class MarketsClient {
     return hash;
   }
 
-  /** Collateral balance in base units (tinybars for HBAR). */
+  /** Collateral balance in base units (USDC: 6 decimals). */
   async balance(who: Address): Promise<bigint> {
     if (this.native) return (await this.pub.getBalance({ address: who })) / WEIBAR_PER_TINYBAR;
     return (await this.pub.readContract({ address: this.collateral, abi: erc20Abi, functionName: "balanceOf", args: [who] })) as bigint;
   }
 
-  /** Make sure this wallet holds `amount` (base units). HBAR markets keep 1 HBAR spare for gas. */
+  /** Make sure this wallet holds `amount` (base units) of the collateral. */
   async ensureFunds(amount: bigint): Promise<void> {
     const { account } = this.need();
     const have = await this.balance(account.address);
-    if (this.native) {
-      if (have < amount + UNIT) throw new Error(`not enough HBAR: need ${fromUnits(amount)} plus gas, have ${fromUnits(have)}`);
-      return;
-    }
     if (have >= amount) return;
-    await this.send(this.collateral, erc20Abi, "faucet", []);
-    if ((await this.balance(account.address)) < amount) throw new Error("not enough collateral even after the faucet");
+    throw new Error(`not enough ${this.native ? "HBAR" : SYMBOL}: need ${fromUnits(amount)}, have ${fromUnits(have)} (testnet USDC: faucet.circle.com, Hedera Testnet)`);
   }
 
   async ensureAllowance(spender: Address, amount: bigint): Promise<void> {
@@ -299,7 +300,7 @@ export class MarketsClient {
   }
 }
 
-/** Whole HBAR (or shares) to base units. */
-export const toUnits = (x: number): bigint => BigInt(Math.round(x * 1e8));
+/** Whole USDC (or shares) to base units. */
+export const toUnits = (x: number): bigint => BigInt(Math.round(x * 1e6));
 export const fromWad = (x: bigint): number => Number((x * 10_000n) / WAD) / 10_000;
-export const fromUnits = (x: bigint): number => Number(x) / 1e8;
+export const fromUnits = (x: bigint): number => Number(x) / 1e6;

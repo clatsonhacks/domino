@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createPublicClient, createWalletClient, http, zeroAddress, type Address, type Chain, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { network as networkInfo, type MarketsNetwork } from "./networks.js";
+import { USDC_ADDRESS } from "./client.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(here, "../../../contracts/out");
@@ -51,10 +52,11 @@ export async function loadDeployments(): Promise<MarketsDeployment[]> {
 }
 
 /**
- * Deploy the market factory (forge build first). Markets pay in the native coin (HBAR on
- * Hedera): the factory's collateral is address(0), so there is no token to deploy or approve.
+ * Deploy the market factory (forge build first). On Hedera the collateral is Circle's USDC (an HTS
+ * token used through its ERC-20 facade); each market associates itself with it when created.
+ * `collateral: "native"` deploys an HBAR-paid factory instead.
  */
-export async function deployMarkets(opts: { privateKey: Hex; network?: MarketsNetwork; rpcUrl?: string; log?: (m: string) => void }): Promise<MarketsDeployment> {
+export async function deployMarkets(opts: { privateKey: Hex; network?: MarketsNetwork; rpcUrl?: string; collateral?: Address | "native"; log?: (m: string) => void }): Promise<MarketsDeployment> {
   const net = networkInfo(opts.network);
   const chain: Chain = net.chain;
   const log = opts.log ?? (() => {});
@@ -63,18 +65,23 @@ export async function deployMarkets(opts: { privateKey: Hex; network?: MarketsNe
   const pub = createPublicClient({ chain, transport });
   const wallet = createWalletClient({ account, chain, transport });
 
+  const native = opts.collateral === "native";
+  const collateral: Address = native ? zeroAddress : ((opts.collateral as Address | undefined) ?? (net.id === "hedera-testnet" ? USDC_ADDRESS["hedera-testnet"] : zeroAddress));
+  if (!native && collateral === zeroAddress) throw new Error(`no USDC address known for ${net.id}; pass one`);
+  const symbol = native ? chain.nativeCurrency.symbol : "USDC";
+
   const fac = await artifact("DominoMarket", "DominoMarketFactory");
-  const facTx = await wallet.deployContract({ abi: fac.abi as never, bytecode: fac.bytecode, args: [zeroAddress], account, chain } as never);
+  const facTx = await wallet.deployContract({ abi: fac.abi as never, bytecode: fac.bytecode, args: [collateral], account, chain } as never);
   const facRx = await pub.waitForTransactionReceipt({ hash: facTx });
   if (facRx.status !== "success" || !facRx.contractAddress) throw new Error(`factory deploy failed: ${facTx}`);
-  log(`DominoMarketFactory ${facRx.contractAddress} (${facTx}), native ${chain.nativeCurrency.symbol}`);
+  log(`DominoMarketFactory ${facRx.contractAddress} (${facTx}), pays in ${symbol} ${native ? "" : collateral}`);
 
   const dep: MarketsDeployment = {
     key: net.id,
     network: chain.name,
     chainId: chain.id,
-    collateral: zeroAddress,
-    collateralSymbol: chain.nativeCurrency.symbol,
+    collateral,
+    collateralSymbol: symbol,
     factory: facRx.contractAddress,
     deployer: account.address,
     txs: { factory: facTx },

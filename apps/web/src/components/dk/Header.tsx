@@ -64,7 +64,7 @@ function Wallet() {
       {address ? (
         <button className="dk-connect is-on is-wallet" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)} title={`${address} on Hedera testnet`}>
           <i />
-          {data ? `${data.hbar.toFixed(2)} HBAR` : shortAddr(address)}
+          {data ? `${data.usdc.toFixed(2)} USDC` : shortAddr(address)}
         </button>
       ) : (
         <button className="dk-connect is-wallet" disabled={busy} onClick={() => void connectWallet()} title="Connect MetaMask on Hedera testnet">
