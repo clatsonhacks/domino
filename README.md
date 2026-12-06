@@ -33,7 +33,7 @@ Trump signs a tariff order ──► USD/JPY down ≥ 0.3% ──► Gold up ≥
 - **Trade three ways:**
   1. **Your own MetaMask wallet.** Domino prepares the transaction and you sign it. Domino never holds your keys.
   2. **The Domino agent** in the app. Ask in plain words ("buy 3 shares of gold up", "sell if it drops below 20%"). It trades from a separate agent account with hard limits (10 USDC a trade, 50 a day, a kill switch), and logs every action on Hedera.
-  3. **Claude or ChatGPT**, through Domino's MCP server: the same 18 tools and the same limits.
+  3. **Claude or ChatGPT**, through Domino's MCP server: the same 20 tools and the same limits.
 - **The agent acts on the chain for you (scenario rules).** You tell it a scenario once; it checks every 30 seconds and acts from your agent account, within your limits, logging each step on Hedera. This uses all three parts of Domino together: the chain, the AI forecasters' prices, and the oracle.
   - *"If USD/JPY falls and gold rises (both settled by Pyth), buy 2 shares of BTC up, at up to 40%."* It waits for each event to settle, then buys. If an event settles the other way, the scenario can no longer happen and is retired with nothing traded.
   - *"Sell my gold-up shares if USD/JPY-down drops below 30%."* When an earlier event looks less likely, the later ones lose their reason, so it sells them.

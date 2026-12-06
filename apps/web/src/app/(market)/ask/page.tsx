@@ -5,15 +5,16 @@ import { Account } from "@/components/dk/Account";
 import { useAgentUI } from "@/components/dk/agentStore";
 import { Composer, Thread } from "@/components/dk/Chat";
 import { ConnectAI } from "@/components/dk/ConnectAI";
+import { Listening } from "@/components/dk/Listening";
 import { Facts, PageHead } from "@/components/dk/Page";
 import { useAgentChat } from "@/components/dk/useAgentChat";
 
 const SUGGEST = [
-  "What markets are open, and what do the AI forecasters expect?",
-  "Explain why the open ETH market is priced where it is",
-  "If ETH down is under 40%, buy 3 shares of it",
-  "Set a take-profit on my position at 60%",
-  "Draft a market behind gold rising 0.3% on Wednesday at 20:00 UTC",
+  "I want to invest in SOL",
+  "Is gold a good bet this week?",
+  "What is the news telling you?",
+  "I think Arsenal win on Tuesday. What should I do?",
+  "Which open market has the biggest edge right now?",
 ];
 
 const WONT = [
@@ -38,7 +39,7 @@ export default function AskPage() {
         />
         <Facts
           items={[
-            ["Tools", "18"],
+            ["Tools", "20"],
             ["Acts from", "your account"],
             ["Limits", "10 / 50 USDC"],
             ["Every action", "on Hedera"],
@@ -57,7 +58,7 @@ export default function AskPage() {
                 intro={
                   <div>
                     <p className="dk-card__body" style={{ marginBottom: 16 }}>
-                      Not a form. Say what you want: a question about a market, a trade, or an event you want a market on. The agent uses the same tools you could, and shows each one it used.
+                      Not a form. Say what you want to invest in. The agent works out which events drive it, reads the odds and the news, and suggests one move with its cost. It asks before it trades, and shows every tool it used.
                     </p>
                     <div className="dk-steps">
                       {SUGGEST.map((s) => (
@@ -65,6 +66,9 @@ export default function AskPage() {
                           {s}
                         </button>
                       ))}
+                    </div>
+                    <div style={{ marginTop: 18 }}>
+                      <Listening onAsk={(t) => void chat.send(t)} />
                     </div>
                   </div>
                 }

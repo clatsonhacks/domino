@@ -177,6 +177,11 @@ API key (shown once, keep it secret): ${apiKey}`);
             try {
               const r = await rt.news.poll();
               console.log(`${new Date().toISOString()} news oracle: ${r.polled} sources polled, ${r.added} new captures${r.failed.length ? `, failed: ${r.failed.join(", ")}` : ""}`);
+              // the agent listens: new headlines that touch a market become suggestions for the user
+              if (r.added > 0 && rt.agent) {
+                const heard = await rt.agent.watcher.listen().catch((e: Error) => (console.error(`agent listening: ${e.message}`), undefined));
+                if (heard?.added.length) console.log(`${new Date().toISOString()} agent heard ${heard.relevant} relevant headline(s), wrote ${heard.added.length} suggestion(s)`);
+              }
             } catch (e) {
               console.error(`news poll: ${(e as Error).message}`);
             }

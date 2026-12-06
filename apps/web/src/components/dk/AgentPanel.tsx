@@ -6,10 +6,11 @@ import { useAccount, useAgentKey } from "@/lib/markets";
 import { Account, defaultName } from "./Account";
 import { useAgentUI } from "./agentStore";
 import { Composer, Thread } from "./Chat";
+import { Listening } from "./Listening";
 import { IStar, IX } from "./Icons";
 import { useAgentChat } from "./useAgentChat";
 
-const SUGGEST = ["What markets are open, and what do the agents expect?", "How is my account doing?", "Draft a market behind ETH falling 1% tomorrow at 15:00 UTC"];
+const SUGGEST = ["I want to invest in SOL", "Is gold a good bet this week?", "What is the news telling you?"];
 
 /** The agent, on every page: same tools as MCP, acting only from the user's agent account. */
 export function AgentPanel() {
@@ -59,13 +60,16 @@ export function AgentPanel() {
               intro={
                 <div className="dk-msg is-bot">
                   <div className="dk-msg__who">domino agent</div>
-                  Ask about any market, have me draft the chain of events behind a question, or tell me to trade for you.
+                  Tell me what you want to invest in. I work out which events drive it, read the news, and suggest a move. I ask before I trade.
                   <div className="dk-steps" style={{ marginTop: 14 }}>
                     {SUGGEST.map((s) => (
                       <button key={s} className="dk-chip" onClick={() => void chat.send(s)}>
                         {s}
                       </button>
                     ))}
+                  </div>
+                  <div style={{ marginTop: 16 }}>
+                    <Listening onAsk={(t) => void chat.send(t)} limit={2} />
                   </div>
                 </div>
               }

@@ -33,6 +33,10 @@ chain, so when an earlier event resolves, the later events reprice at once.
   given words (sources are polled every 10 minutes), it buys or sells a later event, or just alerts. Use it for
   "if X and then Y happen, buy Z", "sell my Z if X drops below 30%", "sell if there is news about a tariff delay".
   set_rule is the simple form: stop-loss / take-profit on one event's own price.
+- advise turns a goal ("I want to invest in SOL") into the chain of events that drives it, with the odds now and
+  if each earlier event happens, the AI forecast, the cost of 3 shares and recent headlines; suggest one concrete,
+  sized action and ask before acting. read_news shows what the agent has been hearing in the background (headlines
+  and its own suggestions about them).
 - Each agent account has a name and a purpose, like a chat title, so the user can tell their agents apart. If
   get_account shows no purpose, call describe_agent once with a 2 to 5 word name and a one-sentence purpose that
   sums up what the user wants this agent to do.`;

@@ -5,7 +5,8 @@ import { erc20Abi, eventMask, isHedera, marketAbi, toUnits, type MarketView, typ
 import { encodeFunctionData, type Address, type Hex } from "viem";
 import { checkLaunch, checkTrade, fmt, recordSpend, type AccountStore, type AgentAccount, type Rule } from "./accounts.js";
 import type { MarketListing, MarketOps } from "../marketops.js";
-import type { Condition } from "./scenario.js";
+import type { Condition, NewsItem } from "./scenario.js";
+import { FEED_TOPICS, type Insight } from "./watcher.js";
 import type { DataStore } from "../store.js";
 
 /**
@@ -45,6 +46,10 @@ export interface ToolContext {
   now?: () => Date;
   /** Who is calling describe_agent: the user from the dashboard, or an agent (default). */
   profileBy?: "user" | "agent";
+  /** Headlines the news oracle captured (newest last or any order). */
+  news?(): Promise<NewsItem[]>;
+  /** What the agent heard in the background and suggested (newest first). */
+  insights?(): Promise<Insight[]>;
 }
 
 export interface Tool {
@@ -198,6 +203,103 @@ export const TOOLS: Tool[] = [
         disagreement: round.disagreement,
         agents: round.agents.map((a) => ({ agent: a.agentId, abstained: a.abstained ?? null, summary: a.forecast?.rationale?.summary ?? null })),
         critic: round.critique?.overall ?? null,
+      };
+    },
+  },
+  {
+    name: "advise",
+    description:
+      "Use when the user names something they want to invest in or bet on (\"I want to invest in SOL\", \"is gold a good bet?\", \"Arsenal\"). " +
+      "Finds every open market whose events mention it and reads, for each, the chain of earlier events that drives it: the event's odds now, " +
+      "its odds if the event before it happens and if it does not, its odds if every earlier event happens, when each event settles, " +
+      "whether the AI agents forecast the chain, what 3 shares cost, and recent headlines about it. With no market, says whether one can be opened.",
+    input: z.object({ asset: z.string().min(2).max(40).describe("what the user is interested in: SOL, bitcoin, gold, Arsenal, tariffs...") }),
+    write: false,
+    async run(ctx, i: { asset: string }) {
+      const q = i.asset.toLowerCase().trim();
+      const feed = FEED_TOPICS.find((t) => t.topic.toLowerCase() === q || t.words.some((w) => w.trim() === q));
+      const words = [...new Set([q, ...(feed?.words.map((w) => w.trim()) ?? [])])];
+      const hit = (text: string) => words.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}`, "i").test(text));
+      const markets = (await ctx.ops.list()).filter((m) => m.view.status === "Open" && m.chain);
+      const found = [];
+      for (const m of markets) {
+        const nodes = m.chain!.nodes;
+        const k = nodes.findIndex((n) => hit(n.label));
+        if (k < 0) continue;
+        const r = ctx.reader(m.network);
+        const p = (ev: Record<string, boolean>) => r.eventPrice(m.address, maskOf(m, ev)).then((x) => Number(x) / 1e18);
+        const id = nodes[k]!.id;
+        const now = Number(m.view.nodePrices[k] ?? 0n) / 1e18;
+        let ifPrev: number | undefined, ifNotPrev: number | undefined, ifAllBefore: number | undefined;
+        if (k > 0) {
+          const prev = nodes[k - 1]!.id;
+          const [both, prevYes, notPrevAndYes] = await Promise.all([p({ [prev]: true, [id]: true }), p({ [prev]: true }), p({ [prev]: false, [id]: true })]);
+          ifPrev = prevYes > 0 ? both / prevYes : undefined;
+          ifNotPrev = prevYes < 1 ? notPrevAndYes / (1 - prevYes) : undefined;
+          if (k > 1) {
+            const up = Object.fromEntries(nodes.slice(0, k).map((n) => [n.id, true]));
+            const [all, upAll] = await Promise.all([p({ ...up, [id]: true }), p(up)]);
+            ifAllBefore = upAll > 0 ? all / upAll : undefined;
+          }
+        }
+        const spec = (await ctx.store.chain(m.chain!.chainId))?.spec;
+        const round = await ctx.store.round(m.chain!.chainId);
+        const forecasters = round ? round.agents.filter((a) => a.forecast && !a.abstained).length : 0;
+        const q3 = await r.quoteBuy(m.address, maskOf(m, { [id]: true }), units(3)).catch(() => undefined);
+        const r1 = (x?: number) => (x === undefined ? null : Math.round(x * 1000) / 10);
+        found.push({
+          market: m.address,
+          title: m.chain!.title,
+          currency: m.currency ?? "USDC",
+          target: { event: id, label: nodes[k]!.label, settles: spec?.nodes[k]?.window ?? null },
+          drivenBy: nodes.slice(0, k).map((n, j) => ({
+            event: n.id,
+            label: n.label,
+            settles: spec?.nodes[j]?.window ?? null,
+            probability: r1(Number(m.view.nodePrices[j] ?? 0n) / 1e18),
+            resolved: ((m.view.resolvedMask >> j) & 1) === 1 ? (((m.view.outcomeMask >> j) & 1) === 1 ? "happened" : "did not happen") : null,
+          })),
+          oddsNow: r1(now),
+          oddsIfPreviousHappens: r1(ifPrev),
+          oddsIfPreviousDoesNot: r1(ifNotPrev),
+          oddsIfEveryEarlierEventHappens: r1(ifAllBefore),
+          aiForecast: forecasters > 0 ? `${forecasters} AI agents forecast this chain` : "statistical baseline only (the AI agents have not forecast this chain)",
+          costOf3Shares: q3 ? fmt(q3.total) : null,
+        });
+      }
+      const news = ctx.news ? (await ctx.news()).filter((n) => hit(`${n.title} ${n.text.slice(0, 400)}`)).sort((a, b) => b.firstSeenAt.localeCompare(a.firstSeenAt)).slice(0, 5) : [];
+      const heard = ctx.insights ? (await ctx.insights()).filter((x) => hit(`${x.headline} ${x.take} ${x.topic ?? ""}`)).slice(0, 3) : [];
+      return {
+        asset: i.asset,
+        markets: found,
+        noMarket:
+          found.length === 0
+            ? feed && ["bitcoin", "ether", "solana", "gold", "USD/JPY", "EUR/USD"].includes(feed.topic)
+              ? `no open market on ${feed.topic}; one can be drafted from its Pyth price (draft_chain) and launched`
+              : `no open market mentions "${i.asset}", and it is not a price this operator can settle`
+            : null,
+        headlines: news.map((n) => ({ source: n.sourceId, title: n.title, url: n.url, seen: n.firstSeenAt })),
+        heardInBackground: heard.map((x) => ({ headline: x.headline, take: x.take, suggestion: x.suggestion })),
+      };
+    },
+  },
+  {
+    name: "read_news",
+    description:
+      "What the agent has been hearing: the latest headlines from the news oracle's 14 sources (optionally only those mentioning some words) " +
+      "and the insights the agent wrote in the background about how they affect open markets. Use for \"what's the news?\", \"anything I should know?\".",
+    input: z.object({ words: z.array(z.string().min(2)).max(8).optional(), hours: z.number().min(1).max(72).default(24) }),
+    write: false,
+    async run(ctx, i: { words?: string[]; hours: number }) {
+      const since = new Date((ctx.now?.() ?? new Date()).getTime() - i.hours * 3600_000).toISOString();
+      const hit = (t: string) => !i.words?.length || i.words.some((w) => t.toLowerCase().includes(w.toLowerCase()));
+      const news = ctx.news ? (await ctx.news()).filter((n) => n.firstSeenAt > since && hit(`${n.title} ${n.text.slice(0, 400)}`)) : [];
+      return {
+        insights: ctx.insights ? (await ctx.insights()).filter((x) => x.at > since && hit(`${x.headline} ${x.take}`)).slice(0, 8) : [],
+        headlines: news
+          .sort((a, b) => b.firstSeenAt.localeCompare(a.firstSeenAt))
+          .slice(0, 12)
+          .map((n) => ({ source: n.sourceId, title: n.title, url: n.url, seen: n.firstSeenAt })),
       };
     },
   },

@@ -37,7 +37,7 @@ export function ConnectAI() {
     <div className="dk-card">
       <div className="dk-card__head">
         <span className="dk-card__label">use domino in claude or chatgpt</span>
-        <span className="dk-card__meta">mcp · 18 tools</span>
+        <span className="dk-card__meta">mcp · 20 tools</span>
       </div>
       <p className="dk-card__body">
         The Domino agent is also an MCP server. Without a key, Claude or ChatGPT can read every market, quote trades and prepare transactions for your own wallet. With an agent key it can trade for you, inside the limits you set.

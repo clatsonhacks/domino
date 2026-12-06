@@ -94,6 +94,7 @@ export function createApi(deps: ApiDeps) {
         return (await view(m[1]!)).timeline.filter((t) => t.seq > after);
       },
     ],
+    [/^\/api\/agent\/insights$/, async () => (deps.agent ? (await deps.agent.watcher.insights()).slice(0, 12) : [])],
     [/^\/api\/agents$/, async () => agentSummaries(await allViews(), await deps.domino.directory())],
     [
       /^\/api\/agents\/([a-z0-9_-]+)$/,
@@ -274,6 +275,7 @@ export function createApi(deps: ApiDeps) {
    *   POST /api/agent/account {label?, name?, purpose?}  new agent account (capped per day); returns the key once.
    *        Without a purpose, the agent writes one from the first chat (like a chat title).
    */
+  let lastListen = 0;
   async function agentPost(req: IncomingMessage, url: URL, body: Record<string, unknown>, send: (s: number, b: unknown) => void) {
     const agent = deps.agent;
     if (!agent) return send(404, { error: "the agent is not enabled" });
@@ -311,6 +313,13 @@ export function createApi(deps: ApiDeps) {
           .catch(() => {});
       }
       return send(200, reply);
+    }
+    if (url.pathname === "/api/agent/listen") {
+      // "check the news now": read the last few hours again (once a minute at most, shared by everyone)
+      if (Date.now() - lastListen < 60_000) return send(200, { insights: (await agent.watcher.insights()).slice(0, 12), note: "checked less than a minute ago" });
+      lastListen = Date.now();
+      const r = await agent.watcher.listen({ hours: 12 });
+      return send(200, { read: r.read, relevant: r.relevant, added: r.added.length, insights: (await agent.watcher.insights()).slice(0, 12) });
     }
     if (url.pathname === "/api/agent/account") {
       const max = deps.maxAccountsPerDay ?? 25;

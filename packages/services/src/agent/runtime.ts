@@ -8,6 +8,7 @@ import type { DataStore } from "../store.js";
 import { AccountStore, checkTrade, fmt, recordSpend, type AgentAccount } from "./accounts.js";
 import { checkConditions, type NewsItem } from "./scenario.js";
 import type { ToolContext, TradingPort } from "./tools.js";
+import { createWatcher, type Watcher } from "./watcher.js";
 
 const HEDERA_RPC = process.env.HEDERA_EVM_RPC_URL || "https://testnet.hashio.io/api";
 /** HBAR (for gas) and USDC (to trade) the operator gives a new agent account (testnet). */
@@ -22,6 +23,8 @@ export interface AgentRuntime {
   createAccount(label?: string): Promise<{ account: AgentAccount; apiKey: string; funding: string }>;
   /** Fire stop-loss / take-profit rules and scenario rules (settled events, odds, news) that are met. */
   runRules(): Promise<number>;
+  /** The agent's ears: reads new headlines and writes suggestions the user can approve. */
+  watcher: Watcher;
 }
 
 export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStore; domino: Domino; dataDir: string; news?: { captures(): Promise<NewsItem[]> };
@@ -37,7 +40,12 @@ export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStor
     return new MarketsClient({ network, factory: d.factory, collateral: d.collateral, privateKey: key });
   };
 
+  const news = async (): Promise<NewsItem[]> => (deps.news ? [...(await deps.news.captures().catch(() => []))] : []);
+  const watcher = createWatcher({ dataDir: deps.dataDir, markets: () => deps.ops.list(), news, log });
+
   const context = (user?: AgentAccount): ToolContext => ({
+    news,
+    insights: () => watcher.insights(),
     ops: deps.ops,
     store: deps.store,
     accounts,
@@ -51,6 +59,7 @@ export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStor
   return {
     accounts,
     context,
+    watcher,
 
     async createAccount(label) {
       const { account, apiKey } = await accounts.create(label);
