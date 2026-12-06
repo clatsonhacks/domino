@@ -10,3 +10,6 @@ next-env.d.ts
 *.tsbuildinfo
 .domino/
 .env*.local
+.vercel
+
+.vercel
