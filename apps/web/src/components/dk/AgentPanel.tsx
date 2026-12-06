@@ -1,8 +1,9 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
-import { Account } from "./Account";
+import { useEffect, useState } from "react";
+import { useAccount, useAgentKey } from "@/lib/markets";
+import { Account, defaultName } from "./Account";
 import { useAgentUI } from "./agentStore";
 import { Composer, Thread } from "./Chat";
 import { IStar, IX } from "./Icons";
@@ -50,9 +51,7 @@ export function AgentPanel() {
               <IX style={{ width: 16, height: 16 }} />
             </button>
           </header>
-          <div style={{ padding: "14px 20px", borderBottom: "1px solid var(--hair)" }}>
-            <Account compact />
-          </div>
+          <AgentBar />
           <div className="dk-panel__body">
             <Thread
               messages={chat.messages}
@@ -76,6 +75,42 @@ export function AgentPanel() {
             <Composer onSend={(t) => void chat.send(t)} busy={chat.busy} placeholder="Ask, or tell the agent what to do" />
           </div>
         </section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The agent account, folded to one line above the chat. Opened, it scrolls inside its own area
+ * (at most about half the panel), so the conversation and the message box always stay visible.
+ */
+function AgentBar() {
+  const { key, agents } = useAgentKey();
+  const { data } = useAccount();
+  const [open, setOpen] = useState(!key);
+  useEffect(() => {
+    if (!key) setOpen(true);
+  }, [key]);
+  const saved = agents.find((a) => a.key === key);
+  const name = data?.name || saved?.name || defaultName(agents.findIndex((a) => a.key === key));
+  return (
+    <div className={`dk-agentbar${open ? " is-open" : ""}`}>
+      <button type="button" className="dk-agentbar__toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {key ? (
+          <>
+            <span className="dk-agentbar__dot" aria-hidden />
+            <span className="dk-agentbar__name">{name}</span>
+            {data && <span className="dk-mono dk-faint">· {Number(data.usdc).toFixed(2)} USDC</span>}
+          </>
+        ) : (
+          <span className="dk-agentbar__name">Create an agent to trade</span>
+        )}
+        <span className="dk-mono dk-faint dk-agentbar__more">{open ? "hide ▴" : "manage ▾"}</span>
+      </button>
+      {open && (
+        <div className="dk-agentbar__body">
+          <Account compact />
+        </div>
       )}
     </div>
   );

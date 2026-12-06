@@ -8,7 +8,7 @@ const MCP_URL = (process.env.NEXT_PUBLIC_DOMINO_MCP ?? "http://127.0.0.1:8790/mc
 export const claudeCommand = (key: string) => `claude mcp add --transport http domino ${MCP_URL} --header "Authorization: Bearer ${key}"`;
 
 /** Until the first chat names it, an agent is "Agent 1", "Agent 2"… in the order this browser got them. */
-const defaultName = (i: number) => `Agent ${i >= 0 ? i + 1 : 1}`;
+export const defaultName = (i: number) => `Agent ${i >= 0 ? i + 1 : 1}`;
 
 /** A button that copies `text` and says so for a moment. */
 export function CopyBtn({ text, label = "Copy", strong }: { text: string; label?: string; strong?: boolean }) {
