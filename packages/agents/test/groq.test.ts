@@ -82,4 +82,19 @@ describe("GroqForecastModel", () => {
     await Promise.all(SPECIALISTS.slice(0, 4).map((p) => m.draft(p, spec, evidence, { text: "", sources: [] }, new Date())));
     expect(peak).toBe(1);
   });
+  it("switches to the fallback model when the daily token cap is spent", async () => {
+    const models: string[] = [];
+    const fetch = (async (_u: string, init: any) => {
+      const b = JSON.parse(init.body);
+      models.push(b.model);
+      return b.model === "openai/gpt-oss-120b"
+        ? new Response(JSON.stringify({ error: { message: "Rate limit reached on tokens per day (TPD): Limit 200000" } }), { status: 429, headers: { "retry-after": "1083" } })
+        : reply(JSON.stringify(draft));
+    }) as any;
+    const m = new GroqForecastModel({ apiKey: "k", fetch, fallbackModel: "openai/gpt-oss-20b" });
+    const out = await m.draft(SPECIALISTS[0]!, spec, evidence, await m.research(), new Date());
+    expect(out.root.p).toBe(0.4);
+    expect(models).toEqual(["openai/gpt-oss-120b", "openai/gpt-oss-20b"]);
+    expect(m.lastModel).toBe("openai/gpt-oss-20b");
+  });
 });

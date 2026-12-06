@@ -46,6 +46,8 @@ export interface NewsOracleDeps {
 /** Minimum seconds between two settlement attempts on the same news event (model calls cost). */
 export const NEWS_RETRY_SEC = 15 * 60;
 const lastNewsAttempt = new Map<string, number>();
+/** What the readers last saw per news event (relevant captures, window closed?); unchanged means no new reading. */
+const lastNewsFingerprint = new Map<string, string>();
 
 /** The registered question of a judgment node, in the oracle's terms. */
 export function newsQuestion(node: ChainNode): NewsQuestion | null {
@@ -180,9 +182,19 @@ export async function dueResolutions(
         if (nowSec < start) continue;
         const key = `${spec.id}:${node.id}`;
         if (nowSec - (lastNewsAttempt.get(key) ?? 0) < NEWS_RETRY_SEC) continue;
-        lastNewsAttempt.set(key, nowSec);
         const n = deps.news;
-        const rec = await settle({ question: q, register: n.register, captures: await n.store.captures(), polls: await n.store.polls(), readers: n.readers, now: new Date(nowSec * 1000) });
+        const captures = await n.store.captures();
+        // The model readers are only worth asking again when something new could change the
+        // answer: a new capture that mentions the question, or the window closing (a NO by
+        // absence). Otherwise every pass would re-read the same news and burn the model budget.
+        const terms = q.mustMention.map((m) => m.toLowerCase());
+        const relevant = captures.filter((c) => terms.some((t) => `${c.title} ${c.text}`.toLowerCase().includes(t))).map((c) => c.id).sort();
+        const closed = nowSec >= end;
+        const fingerprint = `${relevant.length}:${relevant.at(-1) ?? ""}:${closed}`;
+        if (lastNewsFingerprint.get(key) === fingerprint) continue;
+        lastNewsAttempt.set(key, nowSec);
+        lastNewsFingerprint.set(key, fingerprint);
+        const rec = await settle({ question: q, register: n.register, captures, polls: await n.store.polls(), readers: n.readers, now: new Date(nowSec * 1000) });
         await n.saveRecord(spec.id, node.id, rec);
         const r = rec.result;
         const evidence = [

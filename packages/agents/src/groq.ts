@@ -51,6 +51,8 @@ export interface GroqModelOptions {
   fetch?: Fetch;
   /** Retries after a 429 / 5xx (waits for Retry-After when given). */
   maxRetries?: number;
+  /** Model to use when the main one's daily token cap is spent. */
+  fallbackModel?: string;
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -71,6 +73,10 @@ export class GroqForecastModel implements ForecastModel {
   private readonly effort: Effort;
   private readonly fetchImpl: Fetch;
   private readonly maxRetries: number;
+  /** Used for a call when the main model's daily token cap is spent (GROQ_FALLBACK_MODEL; "" turns it off). */
+  private readonly fallbackModel: string;
+  /** The model that answered the last call, for transcripts and logs. */
+  lastModel: string;
   private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(opts: GroqModelOptions = {}) {
@@ -82,6 +88,8 @@ export class GroqForecastModel implements ForecastModel {
     this.effort = opts.effort ?? (process.env.GROQ_EFFORT as Effort | undefined) ?? "low";
     this.fetchImpl = opts.fetch ?? globalThis.fetch;
     this.maxRetries = opts.maxRetries ?? 6;
+    this.fallbackModel = opts.fallbackModel ?? process.env.GROQ_FALLBACK_MODEL ?? "openai/gpt-oss-20b";
+    this.lastModel = this.model;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   }
 
@@ -99,6 +107,7 @@ export class GroqForecastModel implements ForecastModel {
    */
   private async chat(messages: ChatMessage[], format: unknown, maxTokens = MAX_TOKENS): Promise<{ text: string; finish: string }> {
     return groqQueue(async () => {
+      let model = this.model;
       for (let attempt = 0; ; attempt++) {
         let res: Response;
         try {
@@ -106,11 +115,11 @@ export class GroqForecastModel implements ForecastModel {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
             body: JSON.stringify({
-              model: this.model,
+              model,
               messages,
               temperature: 0.4,
               max_completion_tokens: maxTokens,
-              ...(this.model.includes("gpt-oss") ? { reasoning_effort: this.effort } : {}),
+              ...(model.includes("gpt-oss") ? { reasoning_effort: this.effort } : {}),
               response_format: format,
             }),
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -118,6 +127,15 @@ export class GroqForecastModel implements ForecastModel {
         } catch (e) {
           if ((e as Error).name === "TimeoutError" || (e as Error).name === "AbortError") throw new GroqError(408, `no reply within ${REQUEST_TIMEOUT_MS / 1000}s`);
           throw e;
+        }
+        // The model's daily token cap is spent: use the fallback model (its own cap) for this call.
+        if (res.status === 429 && this.fallbackModel && model !== this.fallbackModel) {
+          const err = ((await res.clone().json().catch(() => ({}))) as ChatResponse).error?.message ?? "";
+          if (/per day|TPD/i.test(err)) {
+            model = this.fallbackModel;
+            this.lastModel = model;
+            continue;
+          }
         }
         if ((res.status === 429 || res.status >= 500) && attempt < this.maxRetries) {
           const hdr = Number(res.headers.get("retry-after"));
@@ -130,6 +148,7 @@ export class GroqForecastModel implements ForecastModel {
       if (!res.ok) throw new GroqError(res.status, body.error?.message ?? `HTTP ${res.status}`, body.error?.code);
       const choice = body.choices?.[0];
       if (choice?.message?.refusal) throw new ModelRefusalError("groq", choice.message.refusal.slice(0, 80));
+        this.lastModel = model;
         return { text: choice?.message?.content ?? "", finish: choice?.finish_reason ?? "" };
       }
     });
