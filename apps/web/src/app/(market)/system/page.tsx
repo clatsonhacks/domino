@@ -245,7 +245,7 @@ export default function SystemPage() {
                 <span>Local</span>
                 <span>stdio</span>
               </div>
-              <p className="dk-card__foot">Same 14 tools and the same limits whichever client calls them.</p>
+              <p className="dk-card__foot">Same 20 tools and the same limits whichever client calls them.</p>
             </div>
             <div className="dk-card">
               <div className="dk-card__head">
