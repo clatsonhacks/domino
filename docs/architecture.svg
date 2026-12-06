@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" width="1200" height="800" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#555"/>
+    </marker>
+    <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#7c3aed"/>
+    </marker>
+    <style>
+      .t { font-size: 15px; font-weight: 600; fill: #111; }
+      .s { font-size: 12px; fill: #555; }
+      .g { font-size: 12px; font-weight: 600; letter-spacing: .06em; fill: #666; text-transform: uppercase; }
+      .gp { font-size: 12px; font-weight: 600; letter-spacing: .06em; fill: #6d28d9; }
+      .l { font-size: 11.5px; fill: #444; }
+      .lp { font-size: 11.5px; fill: #6d28d9; }
+      .box { fill: #fff; stroke: #c9c9c9; stroke-width: 1.2; }
+      .ln { stroke: #555; stroke-width: 1.4; fill: none; marker-end: url(#a); }
+      .lnp { stroke: #7c3aed; stroke-width: 1.6; fill: none; marker-end: url(#ap); }
+    </style>
+  </defs>
+
+  <rect width="1200" height="800" fill="#fafafa"/>
+
+  <!-- users -->
+  <rect class="box" x="60" y="30" width="260" height="70" rx="12"/>
+  <text class="t" x="80" y="60">You · browser</text>
+  <text class="s" x="80" y="82">MetaMask on Hedera testnet (chain 296)</text>
+
+  <rect class="box" x="880" y="30" width="260" height="70" rx="12"/>
+  <text class="t" x="900" y="60">Claude · ChatGPT</text>
+  <text class="s" x="900" y="82">MCP client · 17 tools</text>
+
+  <!-- vercel -->
+  <rect x="40" y="160" width="300" height="150" rx="16" fill="#f1f1f1" stroke="#d6d6d6"/>
+  <text class="g" x="58" y="184">VERCEL</text>
+  <rect class="box" x="60" y="200" width="260" height="90" rx="12"/>
+  <text class="t" x="80" y="230">Web app · Next.js</text>
+  <text class="s" x="80" y="252">markets · ticket · agent chat</text>
+  <text class="s" x="80" y="270">prepares unsigned transactions</text>
+
+  <!-- railway -->
+  <rect x="380" y="160" width="780" height="280" rx="16" fill="#f1f1f1" stroke="#d6d6d6"/>
+  <text class="g" x="398" y="184">RAILWAY · ONE CONTAINER</text>
+
+  <rect class="box" x="400" y="200" width="230" height="90" rx="12"/>
+  <text class="t" x="420" y="230">API</text>
+  <text class="s" x="420" y="252">JSON for the web app</text>
+  <text class="s" x="420" y="270">proxies /mcp to the MCP server</text>
+
+  <rect class="box" x="650" y="200" width="250" height="90" rx="12"/>
+  <text class="t" x="670" y="230">State · volume /data</text>
+  <text class="s" x="670" y="252">chains · agent accounts · rules</text>
+  <text class="s" x="670" y="270">news store · keys (never in git)</text>
+
+  <rect class="box" x="920" y="200" width="220" height="90" rx="12"/>
+  <text class="t" x="940" y="230">MCP server</text>
+  <text class="s" x="940" y="252">same tools and limits</text>
+  <text class="s" x="940" y="270">as the in-app agent</text>
+
+  <rect class="box" x="400" y="310" width="740" height="110" rx="12" stroke="#7c3aed" stroke-width="1.6"/>
+  <text class="t" x="420" y="340">Daemon · every 30 seconds</text>
+  <text class="s" x="420" y="364">registrar · AI forecasters (seal, then reveal) · market opener · resolver · grader</text>
+  <text class="s" x="420" y="384">market relay · scenario rules (your agent acts within limits) · news oracle (12 feeds, every 10 min)</text>
+  <text class="s" x="420" y="404">all three read and write the same state</text>
+
+  <!-- inputs -->
+  <rect class="box" x="40" y="340" width="300" height="46" rx="10"/>
+  <text class="t" x="58" y="368" style="font-size:14px">Pyth signed prices</text>
+  <rect class="box" x="40" y="400" width="300" height="46" rx="10"/>
+  <text class="t" x="58" y="428" style="font-size:14px">12 public news feeds</text>
+  <rect class="box" x="40" y="460" width="300" height="46" rx="10"/>
+  <text class="t" x="58" y="488" style="font-size:14px">Groq / Claude LLMs</text>
+
+  <!-- bloxchain -->
+  <rect x="860" y="462" width="300" height="64" rx="12" fill="#fff" stroke="#2563eb" stroke-width="1.4"/>
+  <text class="t" x="878" y="488">Base Sepolia · Bloxchain</text>
+  <text class="s" x="878" y="508">governed Account + PayoutVault (timelock, caps)</text>
+
+  <!-- hedera -->
+  <rect x="40" y="560" width="1120" height="190" rx="16" fill="#f4f0fe" stroke="#a78bfa"/>
+  <text class="gp" x="58" y="584">HEDERA TESTNET</text>
+
+  <rect class="box" x="60" y="600" width="360" height="130" rx="12"/>
+  <text class="t" x="80" y="630">HCS topic per chain</text>
+  <text class="s" x="80" y="654">spec · sealed forecasts · reveals</text>
+  <text class="s" x="80" y="674">resolutions · grades · agent actions</text>
+  <text class="s" x="80" y="694">+ agent registry topic</text>
+  <text class="s" x="80" y="714">read back through the mirror node</text>
+
+  <rect class="box" x="450" y="600" width="380" height="130" rx="12"/>
+  <text class="t" x="470" y="630">Smart contracts (EVM)</text>
+  <text class="s" x="470" y="654">DominoMarketFactory</text>
+  <text class="s" x="470" y="674">→ one DominoMarket per chain</text>
+  <text class="s" x="470" y="694">market maker (LMSR) over every path</text>
+  <text class="s" x="470" y="714">pays 1 USDC per winning share</text>
+
+  <rect class="box" x="860" y="600" width="280" height="130" rx="12"/>
+  <text class="t" x="880" y="630">Circle USDC (HTS token)</text>
+  <text class="s" x="880" y="654">0.0.429274 · 6 decimals</text>
+  <text class="s" x="880" y="674">markets are paid in USDC</text>
+  <text class="s" x="880" y="694">gas is paid in HBAR</text>
+
+  <!-- arrows -->
+  <path class="ln" d="M190 100 V196"/>
+  <text class="l" x="198" y="150">HTTPS</text>
+
+  <path class="ln" d="M320 245 H396"/>
+  <text class="l" x="335" y="238">JSON</text>
+
+  <path class="ln" d="M1010 100 V196"/>
+  <text class="l" x="1018" y="150">HTTPS · /mcp + agent key</text>
+
+  <path class="ln" d="M340 363 L396 340"/>
+  <path class="ln" d="M340 423 L396 380"/>
+  <path class="ln" d="M340 483 L396 410"/>
+
+  <path class="ln" d="M1010 420 V458"/>
+  <text class="l" x="1018" y="446">agent rewards</text>
+
+  <path class="ln" d="M470 420 L330 596"/>
+  <text class="l" x="408" y="520">logs every step</text>
+
+  <path class="ln" d="M640 420 V596"/>
+  <text class="l" x="648" y="520">opens markets, relays results</text>
+
+  <path class="lnp" d="M60 65 H22 V772 H640 V734"/>
+  <text class="lp" x="30" y="790">you sign every trade in MetaMask: approve USDC, then buy / sell / collect</text>
+</svg>

@@ -289,11 +289,45 @@
   .dk-hero__script { margin-left: 60px; }
   .dk-hero__sub { grid-template-columns: 1fr; justify-items: center; }
   .dk-hero__cta { justify-self: center; }
-  .dk-tabbar { display: flex; }
 }
 .dk-tabbar { display: none; position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 80; justify-content: space-around; padding: 8px; border-radius: 200px; background: rgba(28,28,28,0.95); box-shadow: inset 0 0 0 1px var(--hair); }
-.dk-tabbar a { font-family: var(--f-mono); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2nd); padding: 8px 10px; }
-.dk-tabbar a.is-on { color: var(--ink); }
+.dk-tabbar a { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; min-width: 0; font-family: var(--f-mono); font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2nd); padding: 6px 2px; border-radius: 16px; }
+.dk-tabbar a svg { width: 18px; height: 18px; }
+.dk-tabbar a.is-on { color: var(--ink); background: rgba(255,255,255,0.06); }
+
+/* ------------------------------------------------------------------ phones */
+@media (max-width: 991px) {
+  .dk-tabbar { display: flex; border-radius: 22px; padding: 6px; gap: 2px; }
+  .dk-page { padding-bottom: 130px; }
+  .dk-footer { padding-bottom: 96px; }
+  .dk-fab { bottom: 92px; right: 16px; }
+}
+@media (max-width: 600px) {
+  .dk-header { padding: 14px 0; }
+  .dk-header__row { padding: 0 12px; gap: 8px; }
+  .dk-header__left { gap: 8px; }
+  .dk-header__right { gap: 6px; }
+  .dk-net, .dk-header__right > .dk-connect:not(.is-wallet) { display: none; }
+  .dk-connect { padding: 7px 10px; font-size: 10px; }
+  .dk-walletbox__err { width: calc(100vw - 24px); right: -4px; }
+  .dk-page { padding-top: 96px; }
+  .dk-container { padding: 0 14px; }
+  .dk-hero { margin: 72px 8px 0; min-height: 0; border-radius: 28px; }
+  .dk-hero__ring { width: 520px; height: 520px; }
+  .dk-hero__inner { padding: 70px 18px 56px; }
+  .dk-hero__title { font-size: clamp(2.4rem, 12.5vw, 3.4rem); }
+  .dk-hero__script { margin-left: 0; }
+  .dk-display { font-size: clamp(1.7rem, 8vw, 2.1rem); }
+  .dk-fab { height: 46px; padding: 0 5px; }
+  .dk-fab { font-size: 0; gap: 0; }
+  .dk-panel { inset: 0; width: 100vw; height: 100dvh; border-radius: 0; }
+  .dk-table { display: block; overflow-x: auto; white-space: nowrap; }
+  .dk-card { padding-left: 16px; padding-right: 16px; }
+  .dk-meta { flex-direction: column; gap: 10px; }
+  .dk-formrow { grid-template-columns: 1fr 1fr !important; }
+  .dk-formrow > * { min-width: 0; }
+  .dk-card__head { flex-wrap: wrap; gap: 6px 12px; }
+}
 
 /* links and table helpers */
 .dk .dk-link { color: var(--ink); text-decoration: underline; text-decoration-color: var(--hair); text-underline-offset: 3px; transition: text-decoration-color .15s; }
@@ -393,6 +427,11 @@
   .dk.has-side .dk-page, .dk.has-side .dk-footer { padding-left: 0; }
   .dk-side { top: 80px; z-index: 97; }
 }
+@media (max-width: 991px) {
+  .dk-side { left: 8px; right: 8px; width: auto; top: 72px; bottom: 92px; }
+}
+.dk-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.dk-tabs button { flex: none; }
 
 /* wallet button with its own error line, so a failed connect is never silent */
 .dk-walletbox { position: relative; display: inline-flex; }

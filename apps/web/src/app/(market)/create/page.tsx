@@ -139,7 +139,7 @@ export default function CreatePage() {
           <p className="dk-card__body" style={{ marginBottom: 16 }}>
             The event, on its own. This only shows the chain it would turn into and how strong each link is; nothing is registered until you launch.
           </p>
-          <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr 0.8fr 1.2fr 0.9fr auto", gap: 10, alignItems: "end" }}>
+          <div className="dk-formrow" style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr 0.8fr 1.2fr 0.9fr auto", gap: 10, alignItems: "end" }}>
             <label>
               <span className="dk-ticket__label">market</span>
               <select className="dk-select" style={{ margin: 0 }} value={target.symbol} onChange={(e) => set("symbol", e.target.value as Target["symbol"])}>
@@ -268,7 +268,7 @@ export default function CreatePage() {
                   <span className="dk-card__meta">{launch ? "on hedera" : "ready"}</span>
                 </div>
                 {!launch ? (
-                  <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 12, alignItems: "end" }}>
+                  <div className="dk-formrow" style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: 12, alignItems: "end" }}>
                     <label>
                       <span className="dk-ticket__label">liquidity (USDC)</span>
                       <input className="dk-input" style={{ margin: 0 }} type="number" min={1} max={100} value={liquidity} onChange={(e) => setLiquidity(Number(e.target.value))} />

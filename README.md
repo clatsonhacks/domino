@@ -41,34 +41,12 @@ Trump signs a tariff order ──► USD/JPY down ≥ 0.3% ──► Gold up ≥
 
 ## 3. Architecture
 
-```
-                          ┌──────────────────────── Hedera testnet ─────────────────────────┐
-                          │                                                                   │
- Pyth prices ─┐           │  HCS topic per chain:                 EVM (Hedera smart contracts) │
- 12 news feeds┼─► Oracle ─┼─► spec · sealed forecasts · reveals    DominoMarketFactory          │
-              │  (resolve)│   · resolutions · grades · actions     └► DominoMarket (one per     │
-              │           │                │                           chain, LMSR, pays USDC)  │
-              │           └────────────────┼──────────────────────────────▲────────────────────┘
-              │                            │ read                         │ relay resolutions,
-              │                     ┌──────▼──────────────────────────────┴──┐ open markets
- Groq / Claude LLMs ──► AI agents ─►│  Domino services (daemon every 30 s)    │
-   (forecast, critic)   (commit)    │  registrar · forecaster · resolver ·    │
-                                    │  grader · market relay · news oracle    │
-                                    │  API :8787 · MCP server :8790           │
-                                    └──────┬──────────────────────┬──────────┘
-                                           │ JSON API             │ MCP (17 tools)
-                                    ┌──────▼───────┐       ┌──────▼──────────┐
-                                    │ Web app :3000│       │ Claude / ChatGPT│
-                                    │ (Next.js)    │       └─────────────────┘
-                                    └──────┬───────┘
-                                           │ unsigned transactions
-                                    ┌──────▼───────┐
-                                    │  MetaMask    │──► signs, pays USDC to the market
-                                    └──────────────┘
+![Domino architecture: the web app on Vercel and one Railway container (API, MCP server, daemon) read Pyth, news feeds and LLMs, log every step to Hedera HCS, open and settle DominoMarket contracts that pay Circle USDC, and pay agent rewards through a Bloxchain treasury on Base Sepolia](docs/architecture.svg)
 
- Base Sepolia (Bloxchain): governed Account + PayoutVault pay agent rewards
- after a timelock, only to registered agents, within caps.
-```
+- **Web app (Vercel).** Shows markets and prepares unsigned transactions; your MetaMask signs every trade and pays USDC straight to the market contract. Works on phones (bottom tab bar, full-screen agent).
+- **Backend (one Railway container).** The API, the MCP server (behind the API at `/mcp`) and the daemon share one volume. Every 30 s the daemon has the AI agents forecast new chains, opens markets at their pooled forecast, settles events from Pyth and the news oracle, relays results to the markets, grades the agents and runs users' scenario rules.
+- **Hedera.** Each chain has an HCS topic holding its full record (spec, sealed forecasts, reveals, resolutions, grades, agent actions). Each market is a `DominoMarket` contract made by the factory; it pays Circle USDC (an HTS token).
+- **Bloxchain (Base Sepolia).** A governed account and `PayoutVault` pay agent rewards after a timelock, only to registered agents, within caps.
 
 | Folder | What it is |
 |---|---|
@@ -91,11 +69,11 @@ Trump signs a tariff order ──► USD/JPY down ≥ 0.3% ──► Gold up ≥
    - USDC: [faucet.circle.com](https://faucet.circle.com) → *Hedera Testnet* → paste your 0x address. *Why:* markets are paid in USDC.
    - HBAR: [portal.hedera.com/faucet](https://portal.hedera.com/faucet). *Why:* every transaction pays a little gas in HBAR (about 1 HBAR for a buy).
 3. **Connect.** Click **Connect wallet** (top right) and approve. MetaMask adds Hedera Testnet (chain 296) for you. The button then shows your USDC balance; click it for Portfolio, HashScan and Disconnect.
-4. **Pick a market.** Click **Markets** (top left) and open one. You see each event's chance, the link between events ("if this happens → that"), every path, the AI forecasts and the settlement rules.
+4. **Pick a market.** Click **Markets** (top left) and open one. On a phone, use the tab bar at the bottom. You see each event's chance, the link between events ("if this happens → that"), every path, the AI forecasts and the settlement rules.
 5. **Buy.** In the ticket choose an event, **Yes** or **No**, and a number of shares, then **Buy**. MetaMask asks twice: **approve** (lets the market take up to the quoted USDC) and **buy**. *What a share is:* it pays **1 USDC if you are right**, 0 if not. At 10% a share costs about $0.10.
 6. **See your position.** **Portfolio** → *your wallet*. One bet shows as several rows: one per path that includes your event.
 7. **Sell (optional).** Selling hands shares back before the result, at today's price: profit if the chance went up since you bought, a smaller loss if it went down.
-8. **Ask the agent.** Click **Agent**. Ask "what do the forecasters expect?" (reading needs nothing). To let it trade, click **Create a free test account**: it gets its own address with HBAR for gas, some testnet USDC, and hard limits. Save the `dmn_…` key it shows once. Then try "buy 3 shares of gold up", "buy 500 shares" (refused by the limit), or "sell if gold drops below 10%". For a scenario: "if USD/JPY down settles yes, buy 2 shares of gold up at up to 40%". **Portfolio** shows each scenario with a live line per condition (○ waiting, ● met).
+8. **Ask the agent.** Click **Agent** (on a phone, the round button at the bottom right). Ask "what do the forecasters expect?" (reading needs nothing). To let it trade, click **Create a free test account**: it gets its own address with HBAR for gas, some testnet USDC, and hard limits. Save the `dmn_…` key it shows once. Then try "buy 3 shares of gold up", "buy 500 shares" (refused by the limit), or "sell if gold drops below 10%". For a scenario: "if USD/JPY down settles yes, buy 2 shares of gold up at up to 40%". **Portfolio** shows each scenario with a live line per condition (○ waiting, ● met).
 9. **Use it from Claude.** Portfolio → *use domino in claude or chatgpt* → copy the Claude Code command and run it in a terminal.
 10. **Check the oracle.** **Oracle** shows the news sources, each settlement's quotes, and a replay that recomputes the result without an AI.
 11. **Collect.** After the last event settles, Portfolio → **Collect** pays 1 USDC per winning share.
@@ -138,7 +116,7 @@ $D market:draft Crypto.ETH/USD down 0.5 2026-12-09T21:00:00Z 60   # proposes the
 $D market:launch .domino/drafts/<id>.json 10                        # registers it on Hedera; liquidity b = 10 USDC
 ```
 
-The AI agents forecast it, and the daemon opens the market about an hour before the first event. The creator deposits about b × ln(1 / rarest path) USDC (the operator must hold testnet USDC), which covers the market maker's worst case. Then it settles itself.
+The AI agents forecast it `FORECAST_LEAD_MIN` minutes (default 60) before its forecast deadline, and the daemon opens the market as soon as their forecast is in. The creator deposits about b × ln(1 / rarest path) USDC (the operator must hold testnet USDC), which covers the market maker's worst case. Then it settles itself.
 
 **No keys at all?** `node packages/services/dist/cli.js sim 8787` runs the whole forecast pipeline on a simulated network for the dashboard.
 

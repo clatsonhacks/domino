@@ -116,6 +116,7 @@ export default function Header() {
   }, []);
   const isOn = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   return (
+    <>
     <header className={`dk-header${scrolled ? " is-scrolled" : ""}`}>
       <div className="dk-header__row">
         <div className="dk-header__left">
@@ -153,5 +154,15 @@ export default function Header() {
         </div>
       </div>
     </header>
+      {/* phones: the top navigation is hidden, so every page is one tap away at the bottom */}
+      <nav className="dk-tabbar" aria-label="Main">
+        {[...LEFT, ...RIGHT].map(({ href, label, icon: Icon }) => (
+          <Link key={href} href={href} className={isOn(href) ? "is-on" : undefined} aria-current={isOn(href) ? "page" : undefined}>
+            <Icon />
+            <span>{label}</span>
+          </Link>
+        ))}
+      </nav>
+    </>
   );
 }

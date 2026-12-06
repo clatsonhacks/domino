@@ -81,8 +81,13 @@ function ChainSidebar() {
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const open = useChainsUI((s) => s.open);
+  const setOpen = useChainsUI((s) => s.setOpen);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  // On phones the sidebar covers the page: start closed, and close it after each navigation.
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 991px)").matches) setOpen(false);
+  }, [path, setOpen]);
   const side = mounted && open && showOn(path);
   return (
     <div className={`dk${side ? " has-side" : ""}`}>
