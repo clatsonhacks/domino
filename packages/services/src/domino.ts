@@ -50,7 +50,7 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 /** How long one tick waits on a chain's resolve / reveal / grade / relay step before moving on. */
 const STEP_TIMEOUT_MS = 90_000;
 /** Abstentions that say nothing about the chain (the model was unavailable), so the round may run again. */
-const TRANSIENT = /(429|408|5\d\d|rate limit|timed? ?out|no reply|ECONN|fetch failed)/i;
+export const TRANSIENT = /\b(429|408|5\d\d|rate limit|timed? ?out|no reply|ECONN|fetch failed)/i;
 const RETRY_ROUND_MIN = 5;
 
 /**
