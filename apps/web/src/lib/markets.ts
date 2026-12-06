@@ -14,17 +14,27 @@ export interface MarketEvent {
   resolved: "happened" | "did not happen" | null;
 }
 
+export type Category = "sports" | "politics" | "economy" | "crypto";
+
 export interface MarketListItem {
-  network: "hedera-testnet" | "base-sepolia";
+  network: "hedera-testnet" | "hedera-tusdc" | "base-sepolia";
+  /** What a share pays in: USDC (Circle's) or tUSDC (Domino's free test dollar). */
+  currency?: string;
   address: string;
   url: string;
   view: { status: "Pending" | "Open" | "Settled" | "Cancelled"; chainId: string; nodePrices: string[]; resolvedMask: number; outcomeMask: number; b: string; feeBps: number };
-  chain?: { chainId: string; title: string; topicId: string; nodes: { id: string; label: string }[] };
+  chain?: { chainId: string; title: string; topicId: string; category?: Category; nodes: { id: string; label: string }[] };
 }
+
+/** Show the currency a market pays in: test dollars get a plain-words name. */
+export const currencyName = (c?: string) => (c === "tUSDC" ? "test $" : "USDC");
+export const isTestDollar = (c?: string) => c === "tUSDC";
 
 export interface MarketDetail {
   market: string;
   network: string;
+  currency?: string;
+  category?: Category;
   url: string;
   chainId: string;
   title?: string;

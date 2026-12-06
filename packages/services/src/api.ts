@@ -235,7 +235,7 @@ export function createApi(deps: ApiDeps) {
       }
       if (url.pathname === "/api/markets/launch") {
         if (!deps.writeToken || req.headers.authorization !== `Bearer ${deps.writeToken}`) return send(401, { error: "launch needs the operator's API token" });
-        const { spec, b, network, feeBps } = body as { spec: unknown; b?: number; network?: "hedera-testnet" | "base-sepolia"; feeBps?: number };
+        const { spec, b, network, feeBps } = body as { spec: unknown; b?: number; network?: "hedera-testnet" | "hedera-tusdc" | "base-sepolia"; feeBps?: number };
         return send(200, await deps.markets!.launch(spec, { b, network, feeBps }));
       }
       return send(404, { error: "not found" });

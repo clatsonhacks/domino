@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { createPublicClient, http, type Address, type EIP1193Provider, type Hex } from "viem";
+import { createPublicClient, encodeFunctionData, erc20Abi, http, parseAbi, type Address, type EIP1193Provider, type Hex } from "viem";
 import { hederaTestnet } from "viem/chains";
 import { create } from "zustand";
 import { callAgentTool, type AccountInfo } from "./markets";
@@ -17,6 +17,8 @@ const RPC = "https://testnet.hashio.io/api";
 export const HBAR_FAUCET = "https://portal.hedera.com/faucet";
 /** Circle's faucet: choose Hedera Testnet, USDC. */
 export const USDC_FAUCET = "https://faucet.circle.com";
+/** Domino's test dollar (tUSDC): markets the USDC faucet cannot fund pay in it; anyone may claim 1,000 a day. */
+export const TEST_DOLLAR: Address = "0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9";
 export const txUrl = (h: string) => `https://hashscan.io/testnet/transaction/${h}`;
 
 declare global {
@@ -134,10 +136,26 @@ export async function signPrepared(tool: string, input: unknown, onStep?: (what:
   useWallet.getState().set({ address: account });
   const r = await callAgentTool<Prepared>(tool, input, null);
   if (!r.ok) throw new Error(r.error);
-  if (r.result.network !== "hedera-testnet") throw new Error(`this market is on ${r.result.network}; wallet trading runs on Hedera testnet`);
+  if (r.result.network !== "hedera-testnet" && r.result.network !== "hedera-tusdc") throw new Error(`this market is on ${r.result.network}; wallet trading runs on Hedera testnet`);
+  return sendAll(eth, account, r.result.transactions, onStep);
+}
+
+/** Claim 1,000 test dollars (once a day) from the tUSDC faucet, signed by the wallet. */
+export async function claimTestDollars(onStep?: (what: string) => void): Promise<Hex[]> {
+  const eth = provider();
+  if (!eth || !useWallet.getState().address) throw new Error("connect your wallet first");
+  const [account] = (await eth.request({ method: "eth_requestAccounts" })) as Address[];
+  if (!account) throw new Error("the wallet did not authorise an account for this site");
+  const last = await pub.readContract({ address: TEST_DOLLAR, abi: parseAbi(["function lastFaucet(address) view returns (uint256)"]), functionName: "lastFaucet", args: [account] });
+  const next = Number(last) + 86_400;
+  if (last > 0n && Date.now() / 1000 < next) throw new Error(`you claimed today already; next claim after ${new Date(next * 1000).toUTCString().slice(5, 22)} UTC`);
+  return sendAll(eth, account, [{ to: TEST_DOLLAR, data: encodeFunctionData({ abi: parseAbi(["function faucet()"]), functionName: "faucet" }), what: "claim 1,000 test dollars" }], onStep);
+}
+
+async function sendAll(eth: EIP1193Provider, account: Address, txs: Prepared["transactions"], onStep?: (what: string) => void): Promise<Hex[]> {
   await ensureHedera(eth);
   const hashes: Hex[] = [];
-  for (const tx of r.result.transactions) {
+  for (const tx of txs) {
     onStep?.(tx.what);
     // Estimate with a margin:
     // Hedera bills at least 80% of the gas limit, so it is kept close to what the call needs.
@@ -183,8 +201,8 @@ export async function signPrepared(tool: string, input: unknown, onStep?: (what:
 
 export const hbarBalance = (a: Address) => pub.getBalance({ address: a });
 
-/** `usdc`: what markets pay in; `hbar`: gas. */
-export type WalletInfo = Pick<AccountInfo, "address" | "positions"> & { usdc: number; hbar: number };
+/** `usdc`: what most markets pay in; `tusdc`: Domino's test dollar; `hbar`: gas. */
+export type WalletInfo = Pick<AccountInfo, "address" | "positions"> & { usdc: number; tusdc: number; hbar: number };
 
 /** The connected wallet's USDC (what markets pay in), HBAR (gas) and its positions in every Hedera market. */
 export function useWalletInfo() {
@@ -195,9 +213,13 @@ export function useWalletInfo() {
     refetchInterval: 15_000,
     queryFn: async () => {
       // balance straight from the RPC (full precision), positions from the API
-      const [r, hbar] = await Promise.all([callAgentTool<{ address: Address; usdc: string; positions: WalletInfo["positions"] }>("wallet", { address }, null), hbarBalance(address!)]);
+      const [r, hbar, td] = await Promise.all([
+        callAgentTool<{ address: Address; usdc: string; positions: WalletInfo["positions"] }>("wallet", { address }, null),
+        hbarBalance(address!),
+        pub.readContract({ address: TEST_DOLLAR, abi: erc20Abi, functionName: "balanceOf", args: [address!] }).catch(() => 0n),
+      ]);
       if (!r.ok) throw new Error(r.error);
-      return { ...r.result, usdc: Number(r.result.usdc), hbar: Number(hbar) / 1e18 };
+      return { ...r.result, usdc: Number(r.result.usdc), tusdc: Number(td) / 1e6, hbar: Number(hbar) / 1e18 };
     },
   });
 }

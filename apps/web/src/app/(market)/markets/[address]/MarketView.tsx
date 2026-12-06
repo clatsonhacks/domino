@@ -9,7 +9,7 @@ import { Facts, PageHead, Pill } from "@/components/dk/Page";
 import { ChainGraph } from "@/components/dk/ChainGraph";
 import { apiGet } from "@/lib/api";
 import { linkFromPaths, type ChainLink, type ChainNode } from "@/lib/chain";
-import { callAgentTool, useAgentKey, useMarket, type MarketDetail, type MarketEvent } from "@/lib/markets";
+import { callAgentTool, useAgentKey, useMarket, type MarketDetail, type MarketEvent, currencyName, isTestDollar } from "@/lib/markets";
 import { connectWallet, signPrepared, txUrl, useWallet } from "@/lib/wallet";
 
 type Side = "yes" | "no";
@@ -251,6 +251,7 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
   const [quote, setQuote] = useState<{ probabilityNow: number; cost: string; fee: string } | null>(null);
   const [state, setState] = useState<{ busy?: boolean; msg?: string; err?: string }>({});
   const open = m.status === "Open" && !ev.resolved;
+  const cur = currencyName(m.currency);
   const event = useMemo(() => {
     const e: Record<string, boolean> = { [ev.id]: side === "yes" };
     if (prev && cond !== "any" && !prev.resolved) e[prev.id] = cond === "yes";
@@ -333,7 +334,7 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
           </>
         )}
         <label className="dk-ticket__label" htmlFor="tk-shares">
-          shares · 1 share pays 1 USDC if right
+          shares · 1 share pays 1 {cur} if right
         </label>
         <input id="tk-shares" className="dk-input" type="number" min={1} value={shares} onChange={(e) => setShares(Math.max(0, Number(e.target.value)))} />
         <div className="dk-ticket__quick">
@@ -346,15 +347,15 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
         <dl className="dk-ticket__sums">
           <div className="dk-kv">
             <dt>Costs about</dt>
-            <dd>{quote ? `${quote.cost} USDC` : open ? "…" : "closed"}</dd>
+            <dd>{quote ? `${quote.cost} ${cur}` : open ? "…" : "closed"}</dd>
           </div>
           <div className="dk-kv">
             <dt>Fee, 1% to the creator</dt>
-            <dd>{quote ? `${quote.fee} USDC` : "—"}</dd>
+            <dd>{quote ? `${quote.fee} ${cur}` : "—"}</dd>
           </div>
           <div className="dk-kv">
             <dt>Pays if right</dt>
-            <dd className="dk-gain">{shares.toFixed(2)} USDC</dd>
+            <dd className="dk-gain">{shares.toFixed(2)} {cur}</dd>
           </div>
         </dl>
         {state.err && <p className="dk-warn">{state.err}</p>}
@@ -393,7 +394,9 @@ function Ticket({ m, eventId, setEventId, side, setSide, onTraded }: { m: Market
         )}
         <p className="dk-note">
           {wallet
-            ? "Your wallet signs two transactions on Hedera testnet: approve USDC, then buy (gas in USDC). Domino never holds your keys."
+            ? isTestDollar(m.currency)
+              ? "This market pays in test dollars (tUSDC): get 1,000 free a day with “Get 1,000 test dollars” in Portfolio → your wallet. Your wallet signs two transactions: approve, then buy (gas in HBAR)."
+              : "Your wallet signs two transactions on Hedera testnet: approve USDC, then buy (gas in HBAR). Domino never holds your keys."
             : key
               ? "Runs from your agent account inside its limits; logged on the market’s Hedera topic."
               : "Trade from MetaMask on Hedera testnet, or hand it to the agent with limits you set."}
@@ -445,7 +448,7 @@ export default function MarketView({ address }: { address: string }) {
           }
           authority={
             <>
-              {m.network === "hedera-testnet" ? "hedera testnet" : "base sepolia"} ·{" "}
+              {m.network === "base-sepolia" ? "base sepolia" : "hedera testnet"} · pays {isTestDollar(m.currency) ? "test dollars (tUSDC)" : "USDC"} ·{" "}
               <a href={m.url} target="_blank" rel="noreferrer" className="dk-accent">
                 {m.market.slice(0, 10)}…{m.market.slice(-6)} ↗
               </a>
@@ -455,6 +458,8 @@ export default function MarketView({ address }: { address: string }) {
         <div className="dk-pills" style={{ margin: "-6px 0 22px" }}>
           <Pill tone={open ? "live" : m.status === "Settled" ? "good" : "bad"}>{m.status}</Pill>
           <Pill tone="quiet">{m.events.length} linked events</Pill>
+          {m.category && <Pill tone="quiet">{m.category}</Pill>}
+          <Pill tone={isTestDollar(m.currency) ? "quiet" : "good"}>{isTestDollar(m.currency) ? "pays test $" : "pays USDC"}</Pill>
           <Link href={`/chains/${m.chainId}`} className="dk-pill is-link">
             full record on hedera
           </Link>
@@ -462,8 +467,8 @@ export default function MarketView({ address }: { address: string }) {
         <Facts
           items={[
             ["Events", String(m.events.length)],
-            ["Liquidity", `${m.liquidity_b} USDC`],
-            ["Creator's worst case", `${m.makerWorstCaseLoss} USDC`],
+            ["Liquidity", `${m.liquidity_b} ${currencyName(m.currency)}`],
+            ["Creator's worst case", `${m.makerWorstCaseLoss} ${currencyName(m.currency)}`],
             ["Fee", `${m.feePercent}%`],
           ]}
         />

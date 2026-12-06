@@ -14,7 +14,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { network as networkInfo, type MarketsNetwork } from "./networks.js";
-import { erc20Abi, factoryAbi, marketAbi, STATUS, type MarketStatus } from "./abi.js";
+import { erc20Abi, factoryAbi, marketAbi, STATUS, testDollarAbi, type MarketStatus } from "./abi.js";
 import { jointProbabilities, nodeOrder, WAD } from "./joint.js";
 
 export interface MarketsConfig {
@@ -79,10 +79,12 @@ export class MarketsClient {
   readonly account?: Account;
   readonly factory: Address;
   readonly collateral: Address;
+  readonly network: MarketsNetwork;
   private readonly chain: Chain;
 
   constructor(cfg: MarketsConfig) {
     const net = networkInfo(cfg.network);
+    this.network = net.id;
     this.chain = cfg.chain ?? net.chain;
     this.factory = cfg.factory;
     this.collateral = cfg.collateral;
@@ -132,7 +134,16 @@ export class MarketsClient {
     const { account } = this.need();
     const have = await this.balance(account.address);
     if (have >= amount) return;
-    throw new Error(`not enough ${this.native ? "HBAR" : SYMBOL}: need ${fromUnits(amount)}, have ${fromUnits(have)} (testnet USDC: faucet.circle.com, Hedera Testnet)`);
+    // Domino's test dollar has its own faucet (1,000 a day per address): use it before giving up.
+    if (this.network === "hedera-tusdc") {
+      try {
+        await this.send(this.collateral, testDollarAbi, "faucet", []);
+        if ((await this.balance(account.address)) >= amount) return;
+      } catch {
+        /* claimed today already */
+      }
+    }
+    throw new Error(`not enough ${this.native ? "HBAR" : this.network === "hedera-tusdc" ? "tUSDC" : SYMBOL}: need ${fromUnits(amount)}, have ${fromUnits(have)} (${this.network === "hedera-tusdc" ? "tUSDC faucet: once a day" : "testnet USDC: faucet.circle.com, Hedera Testnet"})`);
   }
 
   async ensureAllowance(spender: Address, amount: bigint): Promise<void> {

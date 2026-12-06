@@ -1,4 +1,4 @@
-import { erc20Abi, loadDeployments, MarketsClient, toUnits, type MarketsNetwork } from "@domino/markets";
+import { erc20Abi, loadDeployments, MarketsClient, testDollarAbi, toUnits, type MarketsNetwork } from "@domino/markets";
 import { createPublicClient, createWalletClient, http, parseEther, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { hederaTestnet } from "viem/chains";
@@ -77,7 +77,20 @@ export async function createAgentRuntime(deps: { ops: MarketOps; store: DataStor
         } catch (e) {
           usdc = `no USDC (${(e as Error).message.split("\n")[0]})`;
         }
-        funding = `${START_HBAR} HBAR for gas and ${usdc} from the operator; send USDC to ${account.address} to trade bigger`;
+        // Test-dollar markets: the new account claims its own 1,000 tUSDC from the token's faucet.
+        let tusdc = "";
+        const td = deployments.get("hedera-tusdc");
+        if (td) {
+          try {
+            const own = createWalletClient({ account: privateKeyToAccount(account.privateKey), chain: hederaTestnet, transport });
+            const f = await own.writeContract({ address: td.collateral, abi: testDollarAbi, functionName: "faucet", args: [], chain: hederaTestnet, account: own.account! });
+            await pub.waitForTransactionReceipt({ hash: f });
+            tusdc = `, ${fmt(await client("hedera-tusdc").balance(account.address))} tUSDC (test dollars)`;
+          } catch (e) {
+            tusdc = `, no tUSDC (${(e as Error).message.split(/\r?\n/)[0]})`;
+          }
+        }
+        funding = `${START_HBAR} HBAR for gas and ${usdc} from the operator${tusdc}; send USDC to ${account.address} to trade bigger`;
       }
       log(`agent account ${account.userId} created at ${account.address} (${funding})`);
       return { account, apiKey, funding };

@@ -72,3 +72,6 @@ export const erc20Abi = parseAbi([
 
 export const STATUS = ["Pending", "Open", "Settled", "Cancelled"] as const;
 export type MarketStatus = (typeof STATUS)[number];
+
+/** Domino's test dollar (contracts/src/TestUSDC.sol): anyone may claim 1,000 tUSDC a day. */
+export const testDollarAbi = parseAbi(["function faucet()", "function lastFaucet(address) view returns (uint256)"]);

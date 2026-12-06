@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import { describeRule } from "@domino/agents";
 import type { ActionMessage } from "@domino/hedera";
-import { erc20Abi, eventMask, marketAbi, toUnits, type MarketView, type MarketsNetwork } from "@domino/markets";
+import { erc20Abi, eventMask, isHedera, marketAbi, toUnits, type MarketView, type MarketsNetwork } from "@domino/markets";
 import { encodeFunctionData, type Address, type Hex } from "viem";
 import { checkLaunch, checkTrade, fmt, recordSpend, type AccountStore, type AgentAccount, type Rule } from "./accounts.js";
 import type { MarketListing, MarketOps } from "../marketops.js";
@@ -102,6 +102,9 @@ function summarize(m: MarketListing) {
   return {
     market: m.address,
     network: m.network,
+    /** What a share pays in: USDC (Circle) or tUSDC (Domino's test dollar). */
+    currency: m.currency ?? "USDC",
+    category: m.chain?.category,
     url: m.url,
     chainId: v.chainId,
     title: m.chain?.title,
@@ -247,14 +250,14 @@ export const TOOLS: Tool[] = [
   {
     name: "launch_market",
     description:
-      "Register a drafted chain on Hedera and open a prediction market on it. The agents forecast the chain, then the market opens at their forecast. Pass the `spec` returned by draft_chain.",
-    input: z.object({ spec: z.record(z.string(), z.unknown()), liquidity: z.number().min(1).max(100).default(10) }),
+      "Register a drafted chain on Hedera and open a prediction market on it. The agents forecast the chain, then the market opens at their forecast. Pass the `spec` returned by draft_chain. currency: USDC (Circle's USDC, the default) or tUSDC (Domino's free test dollar, for when USDC is short).",
+    input: z.object({ spec: z.record(z.string(), z.unknown()), liquidity: z.number().min(1).max(100).default(10), currency: z.enum(["USDC", "tUSDC"]).default("USDC") }),
     write: true,
-    async run(ctx, i: { spec: unknown; liquidity: number }) {
+    async run(ctx, i: { spec: unknown; liquidity: number; currency: "USDC" | "tUSDC" }) {
       const user = needUser(ctx);
       const why = checkLaunch(user, ctx.now?.());
       if (why) throw new ToolError(`refused: ${why}`);
-      const e = await ctx.ops.launch(i.spec, { b: i.liquidity, network: "hedera-testnet" });
+      const e = await ctx.ops.launch(i.spec, { b: i.liquidity, network: i.currency === "tUSDC" ? "hedera-tusdc" : "hedera-testnet" });
       user.usage.launches++;
       await ctx.accounts.save(user);
       return {
@@ -282,6 +285,7 @@ export const TOOLS: Tool[] = [
         address: user.address,
         network: user.network,
         usdc: fmt(await r.balance(user.address)),
+        tusdc: await testDollars(ctx, user.address as Address),
         limits: { perTrade: fmt(BigInt(user.limits.perTradeUnits)), daily: fmt(BigInt(user.limits.dailyUnits)), killed: user.limits.killed, allowedMarkets: user.limits.allowedMarkets ?? "all" },
         today: { spent: fmt(BigInt(user.usage.spentUnits)), launches: user.usage.launches },
         rules: user.rules.filter((x) => !x.firedAt),
@@ -316,7 +320,7 @@ export const TOOLS: Tool[] = [
     async run(ctx, i: { market: string; event: Record<string, boolean>; shares: number }) {
       const user = needUser(ctx);
       const m = await findMarket(ctx, i.market);
-      if (m.network !== "hedera-testnet") throw new ToolError("agent accounts trade Hedera markets only");
+      if (!isHedera(m.network)) throw new ToolError("agent accounts trade Hedera markets only");
       const t = ctx.trading(user, m.network);
       const mask = maskOf(m, i.event);
       const q = await t.quoteBuy(m.address, mask, units(i.shares));
@@ -539,25 +543,34 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "wallet",
-    description: "Any wallet address's USDC balance and its positions in every Hedera market (read-only).",
+    description: "Any wallet address's USDC and test-dollar (tUSDC) balances and its positions in every Hedera market (read-only).",
     input: z.object({ address }),
     write: false,
     async run(ctx, i: { address: string }) {
       const who = i.address as Address;
-      return { address: who, network: "hedera-testnet", usdc: fmt(await ctx.reader("hedera-testnet").balance(who)), positions: await positionsOf(ctx, who) };
+      return { address: who, network: "hedera-testnet", usdc: fmt(await ctx.reader("hedera-testnet").balance(who)), tusdc: await testDollars(ctx, who), positions: await positionsOf(ctx, who) };
     },
   },
 ];
 
-/** Every Hedera market position an address holds, valued at current prices. */
+/** Test-dollar balance, or null where no test-dollar factory is deployed. */
+async function testDollars(ctx: ToolContext, who: Address): Promise<string | null> {
+  try {
+    return fmt(await ctx.reader("hedera-tusdc").balance(who));
+  } catch {
+    return null;
+  }
+}
+
+/** Every Hedera market position an address holds (USDC and test-dollar markets), valued at current prices. */
 async function positionsOf(ctx: ToolContext, who: Address) {
-  const r = ctx.reader("hedera-testnet");
   const positions = [];
-  for (const m of (await ctx.ops.list()).filter((x) => x.network === "hedera-testnet" && x.chain)) {
-    const ps = await r.positions(m.address, who, m.chain!.nodes.length);
+  for (const m of (await ctx.ops.list()).filter((x) => isHedera(x.network) && x.chain)) {
+    const ps = await ctx.reader(m.network).positions(m.address, who, m.chain!.nodes.length);
     if (ps.length === 0) continue;
     positions.push({
       market: m.address,
+      currency: m.currency ?? "USDC",
       title: m.chain!.title,
       status: m.view.status,
       holdings: ps.map((p) => ({

@@ -170,3 +170,16 @@ describe("agent name and purpose", () => {
     expect(await profileFromChat([{ role: "user", content: "hi" }], { apiKey: "k", fetch: reply("{}") })).toBeUndefined();
   });
 });
+
+describe("market categories", () => {
+  it("sorts a chain by the event that starts it", async () => {
+    const { categoryOf } = await import("../src/category.js");
+    const news = (label: string, question: string) => ({ id: "a", label, parent: null, linkType: "x", source: { kind: "judgment", question, resolversRequired: 2 }, window: { start: "", end: "" } });
+    const pyth = (symbol: string) => ({ id: "a", label: symbol, parent: null, linkType: "x", source: { kind: "pyth_move", symbol, feedId: "0x", direction: "up", threshold: { unit: "pct", value: 1 }, maxConfidenceRatio: 0.005 }, window: { start: "", end: "" } });
+    expect(categoryOf({ title: "", nodes: [news("Arsenal beat Real Madrid", "Does Arsenal win the match?")] } as never)).toBe("sports");
+    expect(categoryOf({ title: "", nodes: [news("Trump signs a tariff order", "Does the President sign a tariff order?")] } as never)).toBe("politics");
+    expect(categoryOf({ title: "", nodes: [news("The Fed cuts rates", "Does the FOMC cut?")] } as never)).toBe("economy");
+    expect(categoryOf({ title: "", nodes: [pyth("Crypto.BTC/USD")] } as never)).toBe("crypto");
+    expect(categoryOf({ title: "", nodes: [pyth("Metal.XAU/USD")] } as never)).toBe("economy");
+  });
+});

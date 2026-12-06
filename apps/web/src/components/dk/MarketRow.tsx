@@ -1,3 +1,4 @@
+import { currencyName, isTestDollar } from "@/lib/markets";
 import Link from "next/link";
 import type { ChainNode } from "@/lib/chain";
 import type { MarketListItem } from "@/lib/markets";
@@ -37,7 +38,9 @@ export default function MarketRow({ m }: { m: MarketListItem }) {
             <Pill tone={open ? "live" : m.view.status === "Settled" ? "good" : "bad"}>
               {m.view.status} · {nodes.length} linked events
             </Pill>
-            <Pill tone="quiet">{m.network === "hedera-testnet" ? "hedera" : "base"}</Pill>
+            <Pill tone="quiet">{m.network === "base-sepolia" ? "base" : "hedera"}</Pill>
+            {m.chain?.category && <Pill tone="quiet">{m.chain.category}</Pill>}
+            <Pill tone={isTestDollar(m.currency) ? "quiet" : "good"}>{isTestDollar(m.currency) ? "test $" : "USDC"}</Pill>
             {resolved > 0 && open && <Pill>{resolved} resolved</Pill>}
           </span>
           <span className="dk-list__q">{nodes[last]!.label}</span>
@@ -47,7 +50,7 @@ export default function MarketRow({ m }: { m: MarketListItem }) {
         <span className="dk-list__nums">
           <Num k="Chance, last event" v={headline} />
           <Num k="First event" v={((m.view.resolvedMask & 1) === 1 ? ((m.view.outcomeMask & 1) === 1 ? "happened" : "no") : `${probOf(m, 0).toFixed(0)}%`)} />
-          <Num k="Liquidity" v={`${(Number(m.view.b) / 1e6).toFixed(0)} USDC`} />
+          <Num k="Liquidity" v={`${(Number(m.view.b) / 1e6).toFixed(0)} ${currencyName(m.currency)}`} />
           <Num k="Fee" v={`${m.view.feeBps / 100}%`} />
         </span>
       </Link>

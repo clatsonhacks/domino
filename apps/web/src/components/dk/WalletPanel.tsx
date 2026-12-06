@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { shortAddr } from "@/lib/markets";
-import { connectWallet, disconnectWallet, HBAR_FAUCET, signPrepared, txUrl, USDC_FAUCET, useWallet, useWalletInfo } from "@/lib/wallet";
+import { claimTestDollars, connectWallet, disconnectWallet, HBAR_FAUCET, signPrepared, txUrl, USDC_FAUCET, useWallet, useWalletInfo } from "@/lib/wallet";
 import { Pill } from "./Page";
 
 const n = (s: string | undefined) => Number(s ?? 0);
@@ -41,7 +41,7 @@ export function WalletPanel() {
           <span className="dk-card__label">your wallet</span>
           <span className="dk-card__meta">metamask · hedera testnet</span>
         </div>
-        <p className="dk-card__body">Connect MetaMask to trade from your own address, paying in USDC. Domino prepares each transaction; your wallet signs it. No account, no key handed over.</p>
+        <p className="dk-card__body">Connect MetaMask to trade from your own address, paying in USDC (or free test dollars on test-$ markets). Domino prepares each transaction; your wallet signs it. No account, no key handed over.</p>
         {error && <p className="dk-warn">{error}</p>}
         <button className="dk-btn" onClick={() => void connectWallet()}>
           Connect MetaMask
@@ -66,6 +66,10 @@ export function WalletPanel() {
         <span>{data ? data.usdc.toFixed(2) : "…"}</span>
       </div>
       <div className="dk-kv">
+        <span>Test dollars (tUSDC, for test-$ markets)</span>
+        <span>{data ? data.tusdc.toFixed(2) : "…"}</span>
+      </div>
+      <div className="dk-kv">
         <span>HBAR (for gas)</span>
         <span>{data ? data.hbar.toFixed(2) : "…"}</span>
       </div>
@@ -88,6 +92,25 @@ export function WalletPanel() {
         </p>
       )}
       <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+        <button
+          className="dk-btn is-sm"
+          disabled={busy === "faucet"}
+          onClick={async () => {
+            setBusy("faucet");
+            setMsg({});
+            try {
+              const hs = await claimTestDollars((what) => setMsg({ ok: `confirm in your wallet: ${what}` }));
+              setMsg({ ok: "1,000 test dollars added", tx: hs[hs.length - 1] });
+              void qc.invalidateQueries({ queryKey: ["wallet"] });
+            } catch (e) {
+              setMsg({ err: (e as Error).message.split(String.fromCharCode(10))[0] });
+            } finally {
+              setBusy(null);
+            }
+          }}
+        >
+          {busy === "faucet" ? "Claiming…" : "Get 1,000 test dollars"}
+        </button>
         <button className="dk-btn is-ghost is-sm" onClick={() => void disconnectWallet()}>
           Disconnect
         </button>

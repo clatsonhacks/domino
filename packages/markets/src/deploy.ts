@@ -41,7 +41,7 @@ export async function loadDeployment(network: MarketsNetwork = "hedera-testnet")
 /** Every network with a deployment file. */
 export async function loadDeployments(): Promise<MarketsDeployment[]> {
   const out: MarketsDeployment[] = [];
-  for (const n of ["hedera-testnet", "base-sepolia"] as MarketsNetwork[]) {
+  for (const n of ["hedera-testnet", "hedera-tusdc", "base-sepolia"] as MarketsNetwork[]) {
     try {
       out.push(await loadDeployment(n));
     } catch {
@@ -56,7 +56,7 @@ export async function loadDeployments(): Promise<MarketsDeployment[]> {
  * token used through its ERC-20 facade); each market associates itself with it when created.
  * `collateral: "native"` deploys an HBAR-paid factory instead.
  */
-export async function deployMarkets(opts: { privateKey: Hex; network?: MarketsNetwork; rpcUrl?: string; collateral?: Address | "native"; log?: (m: string) => void }): Promise<MarketsDeployment> {
+export async function deployMarkets(opts: { privateKey: Hex; network?: MarketsNetwork; rpcUrl?: string; collateral?: Address | "native"; symbol?: string; log?: (m: string) => void }): Promise<MarketsDeployment> {
   const net = networkInfo(opts.network);
   const chain: Chain = net.chain;
   const log = opts.log ?? (() => {});
@@ -68,7 +68,7 @@ export async function deployMarkets(opts: { privateKey: Hex; network?: MarketsNe
   const native = opts.collateral === "native";
   const collateral: Address = native ? zeroAddress : ((opts.collateral as Address | undefined) ?? (net.id === "hedera-testnet" ? USDC_ADDRESS["hedera-testnet"] : zeroAddress));
   if (!native && collateral === zeroAddress) throw new Error(`no USDC address known for ${net.id}; pass one`);
-  const symbol = native ? chain.nativeCurrency.symbol : "USDC";
+  const symbol = native ? chain.nativeCurrency.symbol : (opts.symbol ?? "USDC");
 
   const fac = await artifact("DominoMarket", "DominoMarketFactory");
   const facTx = await wallet.deployContract({ abi: fac.abi as never, bytecode: fac.bytecode, args: [collateral], account, chain } as never);

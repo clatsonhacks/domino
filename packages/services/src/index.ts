@@ -10,6 +10,7 @@ export * from "./api.js";
 export * from "./runtime.js";
 export * from "./marketrelay.js";
 export * from "./marketops.js";
+export * from "./category.js";
 export * from "./memory.js";
 export * from "./simmarket.js";
 export * from "./simagents.js";

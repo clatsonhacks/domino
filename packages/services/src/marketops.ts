@@ -1,11 +1,12 @@
 import { draftChain, type ChainDraft, type TargetEvent } from "@domino/agents";
 import { parseChainSpec, type ChainSpec } from "@domino/core";
-import { loadDeployments, MarketsClient, network as networkInfo, nodeOrder, toUnits, type MarketsDeployment, type MarketsNetwork, type MarketView } from "@domino/markets";
+import { isHedera, loadDeployments, MarketsClient, network as networkInfo, nodeOrder, toUnits, type MarketsDeployment, type MarketsNetwork, type MarketView } from "@domino/markets";
 import type { PriceSource } from "@domino/oracle";
 import type { Address, Hex } from "viem";
 import type { Domino } from "./domino.js";
 import { relayMarkets, type MarketRelayResult } from "./marketrelay.js";
 import type { ChainEntry, DataStore } from "./store.js";
+import { categoryOf, type Category } from "./category.js";
 
 export interface MarketRequest {
   network: MarketsNetwork;
@@ -20,10 +21,12 @@ export interface MarketRequest {
 
 export interface MarketListing {
   network: MarketsNetwork;
+  /** What the market pays in: USDC (Circle) or tUSDC (Domino's test dollar). */
+  currency?: string;
   address: Address;
   url: string;
   view: MarketView;
-  chain?: { chainId: string; title: string; topicId: string; nodes: { id: string; label: string }[] };
+  chain?: { chainId: string; title: string; topicId: string; category?: Category; nodes: { id: string; label: string }[] };
 }
 
 export interface MarketOps {
@@ -43,7 +46,7 @@ const hex = (k?: string): Hex | undefined => (k && /^(0x)?[0-9a-fA-F]{64}$/.test
 /** The account that creates (and funds) markets on each network. */
 function creatorKey(network: MarketsNetwork): Hex | undefined {
   if (process.env.MARKETS_KEY) return hex(process.env.MARKETS_KEY);
-  return network === "hedera-testnet" ? hex(process.env.HEDERA_OPERATOR_KEY) : hex(process.env.OWNER_PRIVATE_KEY);
+  return isHedera(network) ? hex(process.env.HEDERA_OPERATOR_KEY) : hex(process.env.OWNER_PRIVATE_KEY);
 }
 
 export async function createMarketOps(deps: {
@@ -170,11 +173,12 @@ export async function createMarketOps(deps: {
             const entry = chains.find((e) => e.chainId === view.chainId);
             out.push({
               network,
+              currency: byNet.get(network)?.collateralSymbol,
               address,
               url: networkInfo(network).address(address),
               view,
               chain: entry
-                ? { chainId: entry.chainId, title: entry.spec.title, topicId: entry.topicId, nodes: nodeOrder(entry.spec).map((n) => ({ id: n.id, label: n.label })) }
+                ? { chainId: entry.chainId, title: entry.spec.title, topicId: entry.topicId, category: categoryOf(entry.spec), nodes: nodeOrder(entry.spec).map((n) => ({ id: n.id, label: n.label })) }
                 : undefined,
             });
           } catch (e) {

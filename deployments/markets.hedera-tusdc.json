@@ -1,0 +1,13 @@
+{
+  "key": "hedera-tusdc",
+  "network": "Hedera Testnet",
+  "chainId": 296,
+  "collateral": "0xd60e1c63795ef5fa999b6dd0bb31a69479e2a7c9",
+  "collateralSymbol": "tUSDC",
+  "factory": "0xbded61874a314546e7aeb9435046f2a2a597e42d",
+  "deployer": "0x68DF749d86fC7d39c6dAc19Da92598DDAf0bFa28",
+  "txs": {
+    "factory": "0xb2efde9ccc500dd275703ffe8bc2cdf0bc513ecdb3bb4e8710a9f0675da119f1"
+  },
+  "deployedAt": "2026-12-06T09:37:47.106Z"
+}
