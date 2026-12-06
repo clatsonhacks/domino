@@ -252,7 +252,8 @@ export function createApi(deps: ApiDeps) {
       return send(400, { error: `bad JSON body: ${(e as Error).message}` });
     }
     try {
-      if (url.pathname.startsWith("/api/agent/")) return agentPost(req, url, body, send);
+      // awaited, so an error in an agent route lands in the catch below instead of crashing the process
+      if (url.pathname.startsWith("/api/agent/")) return await agentPost(req, url, body, send);
       if (url.pathname === "/api/markets/draft") {
         return send(200, await deps.markets!.draft(body as never));
       }
@@ -297,7 +298,13 @@ export function createApi(deps: ApiDeps) {
       const messages = Array.isArray(body.messages) ? (body.messages as { role: string; content: string }[]) : [];
       const clean = messages.filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string") as { role: "user" | "assistant"; content: string }[];
       if (clean.length === 0) return send(400, { error: "send at least one message" });
-      const reply = await agentChat(agent.context(user), clean, { mode: body.mode === "create" ? "create" : undefined });
+      let reply;
+      try {
+        reply = await agentChat(agent.context(user), clean, { mode: body.mode === "create" ? "create" : undefined });
+      } catch (e) {
+        const busy = /429|rate limit|per day/i.test((e as Error).message);
+        return send(busy ? 503 : 502, { error: busy ? "The agent's model is over its rate limit right now; try again in a minute." : `The agent could not answer: ${(e as Error).message.slice(0, 160)}` });
+      }
       // An agent with no purpose yet gets one from this conversation, like a chat title (in the background).
       if (user && !user.purpose) {
         const id = user.userId;
