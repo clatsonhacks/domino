@@ -22,7 +22,7 @@ export default function MarketsPage() {
           title="Every market links its events,"
           accent="priced link by link."
           lede="Up to six events in a row, each one pushing the next, with one market maker across every path. Each market opened at the AI forecasters' sealed forecast; price events settle from Pyth and news events from the multi-source news oracle, all recorded on Hedera."
-          authority={`hedera testnet · factory 0x29b5…ec12 · ${all.length} markets`}
+          authority={`hedera testnet · factory 0xdd4f…0fe7 · pays USDC · ${all.length} markets`}
         />
         <Facts
           items={[

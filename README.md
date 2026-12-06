@@ -84,7 +84,7 @@ Trump signs a tariff order ──► USD/JPY down ≥ 0.3% ──► Gold up ≥
 
 ## 4. Try it (the app is already live on testnet)
 
-You need **Chrome with MetaMask**. Ask the team for the app URL, or run it yourself (section 5).
+**App: [domino-web-seven.vercel.app](https://domino-web-seven.vercel.app)** (Vercel). Backend: API, daemon and MCP on Railway at `https://domino-backend-production-987a810b.up.railway.app` (MCP at `/mcp`). You need **Chrome with MetaMask**, or run it yourself (section 5).
 
 1. **Add a normal MetaMask account.** MetaMask → account name → *Add account* → *Ethereum account*. Institutional or snap accounts cannot sign here.
 2. **Get free testnet USDC and HBAR.**
@@ -148,6 +148,8 @@ The AI agents forecast it, and the daemon opens the market about an hour before 
 
 | What | Where |
 |---|---|
+| Web app | [domino-web-seven.vercel.app](https://domino-web-seven.vercel.app) |
+| Backend (API, daemon, MCP) | Railway, one container from the repo's `Dockerfile`, state on a volume |
 | Market factory (every market pays USDC) | [0xdd4f…0fe7](https://hashscan.io/testnet/contract/0xdd4f282cfdf0490d780e433ae38fe836b59d0fe7) |
 | USDC (Circle, Hedera testnet) | [0.0.429274](https://hashscan.io/testnet/token/0.0.429274) |
 | Market: Trump tariff order → USD/JPY → gold → BTC | [0x0930…Cb89](https://hashscan.io/testnet/contract/0x09306D18E732E45f3647F491b75420D26d6fCb89) · [HCS topic 0.0.11750655](https://hashscan.io/testnet/topic/0.0.11750655) |

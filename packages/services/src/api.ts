@@ -149,7 +149,7 @@ export function createApi(deps: ApiDeps) {
     if (req.method === "OPTIONS") return void res.writeHead(204).end();
     const url = new URL(req.url ?? "/", "http://localhost");
     // One public port on hosts like Railway: /mcp is passed through to the MCP server in the same container.
-    if (url.pathname === "/mcp" && process.env.MCP_PROXY_PORT) return proxyMcp(req, res, Number(process.env.MCP_PROXY_PORT));
+    if ((url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) && process.env.MCP_PROXY_PORT) return proxyMcp(req, res, Number(process.env.MCP_PROXY_PORT));
     if (req.method === "POST") return post(req, res, url);
     if (req.method !== "GET") return void res.writeHead(405).end();
 

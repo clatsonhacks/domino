@@ -74,9 +74,13 @@ export function ConnectAI() {
         title="chatgpt · developer mode connector" secret={key}
         text={`${MCP_URL.replace("http://127.0.0.1:8790", "https://<your-tunnel>")}/${k}`}
         note={
-          <>
-            ChatGPT needs a public HTTPS address: run <span className="dk-mono">cloudflared tunnel --url http://127.0.0.1:8790</span>, then Settings → Apps &amp; Connectors → Advanced → Developer mode → Create, with this URL and no authentication. The key in the path stands in for the header.
-          </>
+          MCP_URL.startsWith("https://") ? (
+            <>ChatGPT: Settings → Apps &amp; Connectors → Advanced → Developer mode → Create, with this URL and no authentication. The key in the path stands in for the header.</>
+          ) : (
+            <>
+              ChatGPT needs a public HTTPS address: run <span className="dk-mono">cloudflared tunnel --url http://127.0.0.1:8790</span>, then Settings → Apps &amp; Connectors → Advanced → Developer mode → Create, with this URL and no authentication. The key in the path stands in for the header.
+            </>
+          )
         }
       />
     </div>
