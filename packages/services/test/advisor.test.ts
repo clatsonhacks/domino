@@ -46,10 +46,11 @@ describe("advise", () => {
     expect(m.target.event).toBe("sol_up");
     expect(m.drivenBy.map((d: { event: string }) => d.event)).toEqual(["btc_up"]);
     expect(m.oddsNow).toBe(40);
-    expect(m.oddsIfPreviousHappens).toBe(60); // 0.30 / 0.50
-    expect(m.oddsIfPreviousDoesNot).toBe(20); // 0.10 / 0.50
+    expect(m.link.dependsDirectlyOn).toBe("BTC up ≥ 1%");
+    expect(m.link['oddsIf "BTC up ≥ 1%" happens']).toBe(60); // 0.30 / 0.50
+    expect(m.link['oddsIf "BTC up ≥ 1%" does not happen']).toBe(20); // 0.10 / 0.50
     expect(m.aiForecast).toMatch(/baseline only/);
-    expect(m.costOf3Shares).toBe("1.51");
+    expect(m.costOf3Shares).toBe("1.51 test dollars (tUSDC)");
     expect(r.result.headlines.map((h: { title: string }) => h.title)).toEqual(["Solana network upgrade goes live"]);
   });
 

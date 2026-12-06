@@ -260,11 +260,18 @@ export const TOOLS: Tool[] = [
             resolved: ((m.view.resolvedMask >> j) & 1) === 1 ? (((m.view.outcomeMask >> j) & 1) === 1 ? "happened" : "did not happen") : null,
           })),
           oddsNow: r1(now),
-          oddsIfPreviousHappens: r1(ifPrev),
-          oddsIfPreviousDoesNot: r1(ifNotPrev),
-          oddsIfEveryEarlierEventHappens: r1(ifAllBefore),
+          // name the event each conditional is on, so the answer never attributes it to the wrong one
+          link:
+            k > 0
+              ? {
+                  dependsDirectlyOn: nodes[k - 1]!.label,
+                  [`oddsIf "${nodes[k - 1]!.label}" happens`]: r1(ifPrev),
+                  [`oddsIf "${nodes[k - 1]!.label}" does not happen`]: r1(ifNotPrev),
+                  ...(k > 1 ? { [`oddsIf every earlier event (${nodes.slice(0, k).map((n) => n.label).join(", ")}) happens`]: r1(ifAllBefore) } : {}),
+                }
+              : null,
           aiForecast: forecasters > 0 ? `${forecasters} AI agents forecast this chain` : "statistical baseline only (the AI agents have not forecast this chain)",
-          costOf3Shares: q3 ? fmt(q3.total) : null,
+          costOf3Shares: q3 ? `${fmt(q3.total)} ${m.currency === "tUSDC" ? "test dollars (tUSDC)" : "USDC"}` : null,
         });
       }
       const news = ctx.news ? (await ctx.news()).filter((n) => hit(`${n.title} ${n.text.slice(0, 400)}`)).sort((a, b) => b.firstSeenAt.localeCompare(a.firstSeenAt)).slice(0, 5) : [];
