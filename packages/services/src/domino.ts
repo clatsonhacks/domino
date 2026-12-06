@@ -216,6 +216,7 @@ export class Domino {
     if (!round) {
       const evidence = await gatherEvidence(entry.spec, { pyth: this.d.pyth, kalshi: this.d.kalshi });
       const profiles = SPECIALISTS.filter((p) => this.signerFor(p.id));
+      this.log(`[${chainId}] forecasting with ${profiles.length} agents`);
       if (profiles.length === 0) throw new Error("no specialist agents have keys configured");
       round = await runRound(entry.spec, evidence, this.d.model, {
         skipResearch: this.d.config.env.DOMINO_SKIP_RESEARCH === "1",
@@ -420,7 +421,6 @@ export class Domino {
       const id = entry.chainId;
       const deadline = Date.parse(entry.spec.commitDeadline);
       if (Date.now() < deadline && Date.now() >= deadline - lead && !this.forecasting.has(id)) {
-        this.log(`[${id}] forecasting`);
         const job = (this.d.model ? this.forecast(id) : this.commitBaseline(id))
           .catch((e: Error) => this.log(`[${id}] forecast error: ${e.message}`))
           .finally(() => this.forecasting.delete(id));
